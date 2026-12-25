@@ -94,7 +94,10 @@ function HoldSign({ x, z }: { x: number; z: number }) {
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
   }, []);
   return (
-    <mesh position={[x, 0.7, z]} rotation={[0, -Math.PI / 2, 0]}><planeGeometry args={[2.4, 0.9]} /><meshBasicMaterial map={tex} side={THREE.DoubleSide} /></mesh>
+    <group position={[x, 0.7, z]} rotation={[0, -Math.PI / 2, 0]}>
+      <mesh><planeGeometry args={[2.4, 0.9]} /><meshBasicMaterial map={tex} /></mesh>
+      <mesh rotation={[0, Math.PI, 0]}><planeGeometry args={[2.4, 0.9]} /><meshStandardMaterial color="#4a4d50" /></mesh>
+    </group>
   );
 }
 
