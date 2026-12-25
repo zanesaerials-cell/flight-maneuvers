@@ -203,7 +203,7 @@ export function ConwayField({ center, heading, lengthM, widthM, wind, getFrame, 
   const buildings: Box[] = [
     ...CONWAY.hangars.map(([x, z, sx, sz], i): Box => [x, z, sx, i > 4 ? 10.5 : 9, sz, ['#e4e6e4', '#d9dcdc', '#e7e6e0'][i % 3], '#c9d3da']),
     [CONWAY.community[0], CONWAY.community[1], CONWAY.community[2], 9, CONWAY.community[3], '#dfe2e2', '#aab2b8'],
-    ...CONWAY.tHangars.map(([x, z]): Box => [x, z, 100, 4.6, 15, '#dcdedb', '#c3c9cd']),
+    ...CONWAY.tHangars.map(([x, z]): Box => [x, z, 91, 4.6, 16, '#dcdedb', '#c3c9cd']),
     [tx, tz, 17, 5.2, 35, '#cdbfa8', '#5f6f7c'],
   ];
   const ramp = CONWAY.aprons[1];
@@ -233,7 +233,7 @@ export function ConwayField({ center, heading, lengthM, widthM, wind, getFrame, 
       ))}
       {CONWAY.aprons.map((a, i) => <Patch key={i} pts={a} color={i === 1 ? '#bdbbb4' : PAVE} layer={2} y={0.2} />)}
       {CONWAY.carparks.map((a, i) => <Patch key={i} pts={a} color="#c4c3be" layer={2} y={0.19} />)}
-      {CONWAY.taxiways.map((t, i) => <Ribbon key={i} pts={t} w={13} color={PAVE} layer={2} y={0.2} />)}
+      {CONWAY.taxiways.map((t, i) => <Ribbon key={i} pts={t} w={12} color={PAVE} layer={2} y={0.2} />)}
       {buildings.map((b, i) => <Building key={i} b={b} />)}
       {/* Terminal windows */}
       <mesh position={[tx + 8.7, 2.4, tz]}><boxGeometry args={[0.3, 2.2, 27]} /><meshStandardMaterial color="#36506a" roughness={0.2} metalness={0.4} /></mesh>
