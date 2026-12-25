@@ -191,16 +191,18 @@ const WATER = '#5f7f78', PAVE = '#b9b6ae', LINE = '#d9b21c';
 
 export function ConwayField({ center, heading, lengthM, widthM, wind, getFrame, elevFt }: RunwaySpec & { wind?: { fromDeg: number; kt: number }; getFrame: () => Frame; elevFt: number }) {
   const H = lengthM / 2, TWY = CONWAY.taxiwayX;
+  const twyEnd = CONWAY.connectors[CONWAY.connectors.length - 1], twyMid = (twyEnd - H) / 2, twyL = twyEnd + H;
   const lights = useMemo(() => {
     const edge: [number, number, number][] = [], taxi: [number, number, number][] = [], green: [number, number, number][] = [];
     for (let z = -H; z <= H + 1; z += (2 * H) / 30) for (const s of [-1, 1]) edge.push([s * (widthM / 2 + 2), 0.6, z]);
-    for (let z = -H + 30; z <= H - 30; z += 61) for (const s of [-1, 1]) taxi.push([TWY + s * (TWY_W / 2 + 1.5), 0.5, z]);
+    for (let z = -H + 30; z <= twyEnd - 20; z += 61) for (const s of [-1, 1]) taxi.push([TWY + s * (TWY_W / 2 + 1.5), 0.5, z]);
     for (const e of [-1, 1]) for (const k of [-14, -11, -8, 8, 11, 14]) green.push([k, 0.5, e * (H + 1.5)]);
     return { edge, taxi, green };
-  }, [H, widthM, TWY]);
+  }, [H, widthM, TWY, twyEnd]);
   const [tx, tz] = CONWAY.terminal;
   const buildings: Box[] = [
-    ...CONWAY.hangars.map(([x, z, s], i): Box => [x, z, s, 9.5, s, ['#e4e6e4', '#d9dcdc', '#e7e6e0'][i % 3], '#aab2b8']),
+    ...CONWAY.hangars.map(([x, z, sx, sz], i): Box => [x, z, sx, i > 4 ? 10.5 : 9, sz, ['#e4e6e4', '#d9dcdc', '#e7e6e0'][i % 3], '#c9d3da']),
+    [CONWAY.community[0], CONWAY.community[1], CONWAY.community[2], 9, CONWAY.community[3], '#dfe2e2', '#aab2b8'],
     ...CONWAY.tHangars.map(([x, z]): Box => [x, z, 100, 4.6, 15, '#dcdedb', '#c3c9cd']),
     [tx, tz, 17, 5.2, 35, '#cdbfa8', '#5f6f7c'],
   ];
@@ -218,18 +220,19 @@ export function ConwayField({ center, heading, lengthM, widthM, wind, getFrame, 
       <Grass x={0} w={150} l={lengthM + 300} color="#8ea864" layer={1.5} y={0.12} />
       {CONWAY.roads.map((r, i) => <Ribbon key={i} pts={r} w={i > 3 ? 7 : 8} color="#8d8b86" layer={2} y={0.18} />)}
       {/* Taxiway A, connectors, taxilanes and aprons */}
-      <Slab x={TWY} z={0} w={TWY_W} l={lengthM - 12} color={PAVE} />
-      <Slab x={TWY} z={0} w={0.4} l={lengthM - 12} color={LINE} layer={3} y={0.24} />
+      <Slab x={TWY} z={twyMid} w={TWY_W} l={twyL} color={PAVE} />
+      <Slab x={TWY} z={twyMid} w={0.4} l={twyL} color={LINE} layer={3} y={0.24} />
       {CONWAY.connectors.map((z) => (
         <group key={z}>
           <Slab x={TWY / 2} z={z} w={-TWY + TWY_W} l={12} color={PAVE} />
           <Slab x={TWY / 2 - 5} z={z} w={-TWY - 24} l={0.4} color={LINE} layer={3} y={0.24} />
           {/* Hold-short lines */}
           {[-61.6, -60.7, -59.5, -58.6].map((x) => <Slab key={x} x={x} z={z} w={0.35} l={12} color={LINE} layer={3} y={0.24} />)}
-          <HoldSign x={-61} z={z + (z > H - 40 ? -9 : 9)} />
+          <HoldSign x={-61} z={z + (z === twyEnd ? -9 : 9)} />
         </group>
       ))}
       {CONWAY.aprons.map((a, i) => <Patch key={i} pts={a} color={i === 1 ? '#bdbbb4' : PAVE} layer={2} y={0.2} />)}
+      {CONWAY.carparks.map((a, i) => <Patch key={i} pts={a} color="#c4c3be" layer={2} y={0.19} />)}
       {CONWAY.taxiways.map((t, i) => <Ribbon key={i} pts={t} w={13} color={PAVE} layer={2} y={0.2} />)}
       {buildings.map((b, i) => <Building key={i} b={b} />)}
       {/* Terminal windows */}

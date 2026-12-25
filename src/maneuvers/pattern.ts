@@ -1,6 +1,6 @@
 import { fl, pwFrac, pwT, type AircraftProfile, type Cert } from '../data/aircraft';
 import { std } from './standards';
-import { PAPI_DEG, fpm3 } from './takeoffLanding';
+import { PAPI_DEG, TOUCHDOWN_M, fpm3 } from './takeoffLanding';
 import { KCXW, type AirportDef } from '../data/airports';
 import {
   D2R, FT, G, KT, R2D, angDiff, clamp, ease, finalize, lerp, smoothstep, tasFromIas, wrap360, type RawSample,
@@ -42,8 +42,8 @@ export function buildPattern(ac: AircraftProfile, cert: Cert = 'private', apt: A
   const lateral = (q: V2) => dot(q, side);
   const threshold = -L / 2;                      // along-coordinate of the landing threshold
   const departEnd = L / 2;
-  const tdAlong = threshold + 1070 * FT;         // touchdown point
-  const aimAlong = threshold + 1000 * FT;        // ACS "specified point"
+  const tdAlong = threshold + TOUCHDOWN_M + 70 * FT;         // touchdown point
+  const aimAlong = threshold + TOUCHDOWN_M;        // ACS "specified point"
 
   // ---------- Live state ----------
   const s = {
@@ -384,7 +384,7 @@ export function buildPattern(ac: AircraftProfile, cert: Cert = 'private', apt: A
       detail: [
         `Lead the turn so you roll out on the extended centerline, heading ${fmtH(rwyHdg)}.`,
         `Flaps ${fl(ac, p.finalFlaps)}, ${p.finalKias} KIAS. Trim.`,
-        `Pick your aim point — shown 1,000 ft down the runway. Keep it fixed in the windshield.`,
+        `Pick your aim point — shown a little before the 1,000 ft markers. Keep it fixed in the windshield.`,
         `Stabilized: on speed, on centerline, on the 3° glidepath (one white, one red on the PAPI), about ${fpm3(p.finalKias)} fpm down.`,
       ],
     },
@@ -427,7 +427,7 @@ export function buildPattern(ac: AircraftProfile, cert: Cert = 'private', apt: A
       windows: [[marks.final + 12, marks.threshold]],
     },
     {
-      id: 'td', label: 'Touchdown past aim point', unit: 'ft', standard: `0 to +${st.tdNormal} ft`,
+      id: 'td', label: 'Touchdown past chosen point', unit: 'ft', standard: `0 to +${st.tdNormal} ft`,
       value: (f) => (along({ e: f.east, n: f.north }) - aimAlong) / FT, target: st.tdNormal / 2, minus: st.tdNormal / 2, plus: st.tdNormal / 2,
       windows: [[marks.touchdown, marks.touchdown + 0.1]],
     },

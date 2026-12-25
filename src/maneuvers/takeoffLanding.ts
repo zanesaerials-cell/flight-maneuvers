@@ -16,7 +16,13 @@ export const END = '22';
 
 /** Conway's PAPI angle, flown on normal, crosswind and pattern landings. */
 export const PAPI_DEG = 3;
-/** The path is aimed this far short of the touchdown markers, so the flare ends just past them. */
+/**
+ * Selected touchdown point for those landings, metres past the threshold: 700 ft, ahead of the
+ * 1,000 ft markers. The path meets the runway a little before it and the flare carries the
+ * airplane there. This keeps the pilot in the PAPI beam (one white, one red) down to the flare,
+ * where it turns to two red, as it does on the real runway 22.
+ */
+export const TOUCHDOWN_M = 700 * FT;
 const FLOAT_M = 21;
 /** Descent rate on a 3° path at a speed, to the nearest 50 fpm. */
 export const fpm3 = (kias: number) => Math.round((kias * 101.27 * Math.tan((PAPI_DEG * Math.PI) / 180)) / 50) * 50;
@@ -228,7 +234,7 @@ export function buildNormalLanding(ac: AircraftProfile, cert: Cert = 'private'):
   const st = std(cert); void st;
   const { p } = needs(ac);
   const rf = runwayFrame(APT, END);
-  const aim = rf.threshold + 1000 * FT;
+  const aim = rf.threshold + TOUCHDOWN_M;
   const path = PAPI_DEG;
   const dist = 2100;
   const sim = finalSim(ac, rf, dist, aim, dist * Math.tan(path * Math.PI / 180) / FT, p.finalKias, p.finalFlaps, p.abeamRpm, 0.45, path);
@@ -243,7 +249,7 @@ export function buildNormalLanding(ac: AircraftProfile, cert: Cert = 'private'):
       ...gearDownLine(ac),
       `On centerline, on a steady 3° glidepath, about ${fpm3(p.finalKias)} fpm down. The PAPI shows one white, one red.`,
       'Two white: you are high. Two red: you are low.',
-      'Aim point is the 1,000 ft markers — it stays fixed in the windshield when the path is right.',
+      'Aim a little before the 1,000 ft markers, about 650 ft down the runway. The aim point stays fixed in the windshield when the path is right.',
     ] },
     { id: 'aim', title: 'Hold the aim point', start: mid, end: m.idle, detail: [
       'Pitch for airspeed, power for the path: aim point moving up means you are getting low — add a little power.',
@@ -251,6 +257,7 @@ export function buildNormalLanding(ac: AircraftProfile, cert: Cert = 'private'):
     ] },
     { id: 'threshold', title: 'Over the threshold — power idle', start: m.idle, end: m.flare, detail: [
       'Close the throttle smoothly.',
+      'The PAPI turns to two red just before touchdown. That is normal: by then you are too low to use it, so stay with the aim point.',
       'Shift your eyes toward the far end of the runway.',
     ] },
     { id: 'flare', title: 'Round-out and flare', start: m.flare, end: m.touchdown + 0.5, detail: [
@@ -272,7 +279,7 @@ export function buildNormalLanding(ac: AircraftProfile, cert: Cert = 'private'):
       tdTolerance(rf, aim, m.touchdown, st.tdNormal, `At or within ${st.tdNormal} ft beyond`),
     ],
     bugs: { altitudeFt: APT.elevFt + APT.tpaAglFt, heading: rf.hdg, ias: p.finalKias },
-    notes: ['Aim point: the 1,000 ft aiming-point markers.'],
+    notes: ['Touchdown point: 700 ft past the threshold, just before the 1,000 ft markers, to match the PAPI (40 ft threshold crossing height).'],
   }, p.downwindRpm);
 }
 
@@ -281,7 +288,7 @@ export function buildCrosswindLanding(ac: AircraftProfile, cert: Cert = 'private
   const st = std(cert);
   const { p, q } = needs(ac);
   const rf = runwayFrame(APT, END);
-  const aim = rf.threshold + 1000 * FT;
+  const aim = rf.threshold + TOUCHDOWN_M;
   const path = PAPI_DEG, dist = 2300;
   const XW = 10, BANK = 5;                         // direct crosswind from the right, kt; wing-low bank shown, deg
   const windFrom = wrap360(rf.hdg + 90);
@@ -386,7 +393,7 @@ export function buildCrosswindLanding(ac: AircraftProfile, cert: Cert = 'private
 
 export function tdTolerance(rf: Rf, aim: number, tdT: number, beyond: number, std: string): Tolerance {
   return {
-    id: 'td', label: 'Touchdown past aim point', unit: 'ft', standard: std,
+    id: 'td', label: 'Touchdown past chosen point', unit: 'ft', standard: std,
     value: (f: Frame) => (rf.along({ e: f.east, n: f.north }) - aim) / FT, target: beyond / 2, minus: beyond / 2, plus: beyond / 2,
     windows: [[tdT, tdT + 0.1]],
   };
