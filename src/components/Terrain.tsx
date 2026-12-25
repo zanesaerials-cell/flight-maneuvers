@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { CONWAY, type XZ } from '../data/conwayMap';
 import { D2R } from '../engine/kinematics';
 import type { ManeuverRun } from '../engine/types';
 
@@ -14,7 +15,7 @@ const PHONE = typeof window !== 'undefined' && window.matchMedia?.('(pointer: co
 
 const rng = (seed: number) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 
-function fieldTexture() {
+function fieldTexture(roads: boolean) {
   const S = 2048, c = document.createElement('canvas');
   c.width = c.height = S;
   const g = c.getContext('2d')!, r = rng(41);
@@ -54,7 +55,7 @@ function fieldTexture() {
     g.fillStyle = col;
     for (const k of [0, S / 2, S]) { g.fillRect(k - w / 2, 0, w, S); g.fillRect(0, k - w / 2, S, w); }
   };
-  road(16, '#7f9458'); road(5, '#c0b397');
+  if (roads) { road(16, '#7f9458'); road(5, '#c0b397'); }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.anisotropy = 8;
@@ -90,13 +91,13 @@ export function Terrain({ run }: { run: ManeuverRun }) {
   // Put the maneuver in the middle of a section. A long road in the scene lies on a section line instead.
   const longRoad = scene.roads.find((r) => Math.hypot(r.to[0] - r.from[0], r.to[1] - r.from[1]) > 3000);
   const ox = SECTION / 2, oz = longRoad ? 0 : SECTION / 2;     // world position of a section corner
-  const size = TILE * 12;
+  const size = TILE * 12, airport = !!scene.runways;
   const mat = useMemo(() => {
-    const map = fieldTexture();
+    const map = fieldTexture(!airport);   // Conway draws its own roads
     const m = new THREE.MeshStandardMaterial({ map, roughness: 1 });
     addGroundGrain(m);
     return m;
-  }, []);
+  }, [airport]);
   const geo = useMemo(() => {
     // Subdivided: huge single triangles lose depth precision when clipped near the camera.
     const g = new THREE.PlaneGeometry(size, size, 96, 96);
@@ -112,6 +113,20 @@ export function Terrain({ run }: { run: ManeuverRun }) {
   );
 }
 
+const inside = (p: XZ, poly: XZ[]) => {
+  let hit = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [ax, az] = poly[i], [bx, bz] = poly[j];
+    if (az > p[1] !== bz > p[1] && p[0] < ((bx - ax) * (p[1] - az)) / (bz - az) + ax) hit = !hit;
+  }
+  return hit;
+};
+const nearLine = (p: XZ, line: XZ[], d: number) => line.some(([bx, bz], i) => {
+  if (!i) return false;
+  const [ax, az] = line[i - 1], u = THREE.MathUtils.clamp(((p[0] - ax) * (bx - ax) + (p[1] - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2), 0, 1);
+  return Math.hypot(p[0] - ax - u * (bx - ax), p[1] - az - u * (bz - az)) < d;
+});
+
 /** Tree lines, woods and farmsteads around the scene, kept clear of the runway, markers and roads. */
 function Trees({ run, ox, oz }: { run: ManeuverRun; ox: number; oz: number }) {
   const { trees, barns } = useMemo(() => {
@@ -122,8 +137,10 @@ function Trees({ run, ox, oz }: { run: ManeuverRun; ox: number; oz: number }) {
       if (rw) {
         const h = rw.heading * D2R, dx = x - rw.center[0], dz = z + rw.center[1];
         const along = Math.abs(dx * Math.sin(h) - dz * Math.cos(h)), across = dx * Math.cos(h) + dz * Math.sin(h);
-        if (along < rw.lengthM / 2 + 330 && across > -430 && across < 240) return false;
+        if (along < rw.lengthM / 2 + 330 && across > -560 && across < 240) return false;
         if (Math.abs(across) < 170) return false;                       // approach and departure paths
+        const q: XZ = [across, -(dx * Math.sin(h) - dz * Math.cos(h))];
+        if (inside(q, CONWAY.river) || CONWAY.channels.some((c) => nearLine(q, c.pts, c.w / 2 + 6)) || CONWAY.roads.some((l) => nearLine(q, l, 14))) return false;
       }
       for (const m of scene.markers ?? []) if (Math.hypot(x - m.east, z + m.north) < (m.kind === 'silo' ? 70 : Math.hypot(m.width ?? 100, m.length ?? 400) / 2 + 40)) return false;
       for (const q of scene.roads) {
@@ -136,7 +153,19 @@ function Trees({ run, ox, oz }: { run: ManeuverRun; ox: number; oz: number }) {
     const trees: [number, number, number, number][] = [], barns: [number, number, number][] = [];
     const add = (x: number, z: number, s: number) => { if (Math.hypot(x - ce, z + cn) < R && clear(x, z)) trees.push([x, z, s, r()]); };
     const max = PHONE ? 1300 : 2400;
-    for (let tries = 0; tries < 900 && trees.length < max; tries++) {
+    if (rw) {
+      // River woods: fill the traced outlines, thinner on phones.
+      const h = rw.heading * D2R, gap = PHONE ? 42 : 30;
+      for (const w of CONWAY.woods) {
+        const xs = w.map((p) => p[0]), zs = w.map((p) => p[1]);
+        for (let x = Math.min(...xs); x < Math.max(...xs); x += gap) for (let z = Math.min(...zs); z < Math.max(...zs); z += gap) {
+          const q: XZ = [x + (r() - 0.5) * gap, z + (r() - 0.5) * gap];
+          if (inside(q, w)) add(rw.center[0] + q[0] * Math.cos(h) - q[1] * Math.sin(h), -rw.center[1] + q[0] * Math.sin(h) + q[1] * Math.cos(h), (PHONE ? 2 : 1.6) + r() * 0.8);
+        }
+      }
+    }
+    const base = trees.length;
+    for (let tries = 0; tries < 900 && trees.length < base + max * (rw ? 0.5 : 1); tries++) {
       // Lines beside section roads and half-section fences, or loose woods.
       const x0 = ce + (r() * 2 - 1) * R, z0 = -cn + (r() * 2 - 1) * R;
       const kind = r();

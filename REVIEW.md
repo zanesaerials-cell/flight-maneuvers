@@ -173,6 +173,6 @@ Flown at each airplane's airwork altitude, heading 360°, in this order:
 
 - **Runway 4/22:** now 6,005 × 100 ft (2025 survey; the runway 4 end was extended). The app used 5,500 ft before.
 - **From published data:** 2-light PAPI on the left at 3.00°, REIL and runway edge lights at both ends, parallel taxiway on the northwest side, terminal ramp midfield, corporate apron north, T-hangars south, fuel at the northwest corner of the terminal ramp.
-- **check:** building, apron, taxiway-connector, beacon and windsock positions are approximate. The Arkansas River and levee are not drawn yet.
+- **Layout:** aprons, hangars, five T-hangar rows, taxiway connectors, roads, river, side channel and woods traced from a satellite view; wind cones, beacon and PAPI from the FAA sketch (`src/data/conwayMap.ts`). **check:** the river beyond about 2 km is extended by eye; the fields are generic, not the real ones.
 - **check:** the PAPI reads the airplane's real angle. Landings flown on a 3.5° path show two white (slightly high); the real PAPI is set to 3.00°.
-- **Paint:** from photos. DA42 N327TS, P-Mentor N501CA, C172S blue swoosh with no tail number yet. School and maker logos are left off. Lines are approximations.
+- **Paint:** from photos. DA42 N327TS, P-Mentor N501CA, C172S N407MD. School and maker logos are left off. Lines are approximations.

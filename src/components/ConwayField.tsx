@@ -3,15 +3,13 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { FT } from '../engine/kinematics';
 import type { Frame, RunwaySpec } from '../engine/types';
+import { CONWAY, type XZ } from '../data/conwayMap';
 import { addGroundGrain } from './Terrain';
 
 /*
- * Conway Regional (KCXW) around the runway. Published facts: 2-light PAPI on the left at
- * 3.00°, REIL and MIRL at both ends, full-length parallel taxiway on the northwest side,
- * lighted wind indicator with a segmented circle, beacon; terminal ramp midfield with
- * self-serve fuel at its northwest corner, corporate apron at the north end and a
- * 46-unit T-hangar complex at the south end. Exact building and connector positions
- * are approximate.
+ * Conway Regional (KCXW) around the runway. Positions come from data/conwayMap.ts.
+ * Published facts: 2-light PAPI on the left at 3.0° (threshold crossing height 44 ft on
+ * runway 4, 40 ft on runway 22), REIL and MIRL at both ends, two lighted wind cones, beacon.
  *
  * Runway frame, metres: −z toward the runway 22 threshold (northeast), −x northwest.
  */
@@ -20,7 +18,7 @@ const D2R = Math.PI / 180;
 /** Ground overlays: drawn after the terrain and pulled toward the camera so they never flicker or vanish at shallow angles. */
 export const overlay = (layer: number) => ({ polygonOffset: true, polygonOffsetFactor: -layer, polygonOffsetUnits: -4 * layer });
 
-const TWY = -120, TWY_W = 11;
+const TWY_W = 11;
 type Box = [x: number, z: number, sx: number, sy: number, sz: number, wall: string, roof?: string];
 
 function Slab({ x, z, w, l, color, layer = 2, y = 0.2 }: { x: number; z: number; w: number; l: number; color: string; layer?: number; y?: number }) {
@@ -103,7 +101,8 @@ function HoldSign({ x, z }: { x: number; z: number }) {
 /** Two-box PAPI for one end. Each box shows white above its angle and red below it, as seen from the airplane. */
 function Papi({ end, lengthM, widthM, getFrame, center, heading, elevFt }: { end: 1 | -1 } & Pick<RunwaySpec, 'center' | 'heading' | 'lengthM' | 'widthM'> & { getFrame: () => Frame; elevFt: number }) {
   // end −1: runway 22 threshold (−z). The landing pilot's left is +x there, −x at the runway 4 end.
-  const z = end * (lengthM / 2 - 1000 * FT), side = -end;
+  // Set back so the 3° path crosses the threshold at the published height.
+  const z = end * (lengthM / 2 - ((end === 1 ? 44 : 40) * FT) / Math.tan(3 * D2R)), side = -end;
   const mats = useRef<(THREE.MeshBasicMaterial | null)[]>([]), lamps = useRef<(THREE.Mesh | null)[]>([]);
   const at = useMemo(() => new THREE.Vector3(), []);
   useFrame(({ camera }) => {
@@ -129,13 +128,13 @@ function Papi({ end, lengthM, widthM, getFrame, center, heading, elevFt }: { end
   );
 }
 
-/** Wind indicator inside its segmented circle. Hangs nearly limp when the scene has no wind. */
-function WindIndicator({ x, z, heading, wind }: { x: number; z: number; heading: number; wind?: { fromDeg: number; kt: number } }) {
+/** Wind cone, optionally inside the segmented circle. Hangs nearly limp when the scene has no wind. */
+function WindIndicator({ x, z, heading, wind, circle }: { x: number; z: number; heading: number; circle?: boolean; wind?: { fromDeg: number; kt: number } }) {
   const turn = wind ? -(wind.fromDeg + 180 - heading) * D2R : -0.6;
   const droop = wind ? THREE.MathUtils.clamp(1.2 - wind.kt * 0.085, 0.05, 1.2) : 1.25;
   return (
     <group position={[x, 0, z]}>
-      {Array.from({ length: 12 }, (_, i) => (
+      {circle && Array.from({ length: 12 }, (_, i) => (
         <mesh key={i} position={[Math.cos(i * 30 * D2R) * 15, 0.25, Math.sin(i * 30 * D2R) * 15]} rotation={[0, -i * 30 * D2R, 0]}>
           <boxGeometry args={[1, 0.4, 3.6]} /><meshStandardMaterial color="#f4f4f0" />
         </mesh>
@@ -155,64 +154,96 @@ function WindIndicator({ x, z, heading, wind }: { x: number; z: number; heading:
   );
 }
 
+/** Flat shape on the ground from runway-frame points. */
+function Patch({ pts, color, layer, y, water }: { pts: XZ[]; color: string; layer: number; y: number; water?: boolean }) {
+  const geo = useMemo(() => new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)))), [pts]);
+  return (
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, y, 0]} geometry={geo} renderOrder={layer}>
+      <meshStandardMaterial color={color} roughness={water ? 0.35 : 1} metalness={0} side={THREE.DoubleSide} {...overlay(layer)} />
+    </mesh>
+  );
+}
+
+/** Ribbon of constant width along a line: roads, taxilanes, streams. */
+function Ribbon({ pts, w, color, layer, y, smooth, water }: { pts: XZ[]; w: number; color: string; layer: number; y: number; smooth?: boolean; water?: boolean }) {
+  const geo = useMemo(() => {
+    const line = smooth ? new THREE.CatmullRomCurve3(pts.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal').getPoints(pts.length * 8) : pts.map(([x, z]) => new THREE.Vector3(x, 0, z));
+    const pos: number[] = [], idx: number[] = [], t = new THREE.Vector3();
+    line.forEach((p, i) => {
+      t.copy(line[Math.min(line.length - 1, i + 1)]).sub(line[Math.max(0, i - 1)]).normalize();
+      pos.push(p.x - t.z * w / 2, 0, p.z + t.x * w / 2, p.x + t.z * w / 2, 0, p.z - t.x * w / 2);
+      if (i) { const k = i * 2; idx.push(k - 2, k, k - 1, k - 1, k, k + 1); }
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    g.setIndex(idx);
+    return g;
+  }, [pts, w, smooth]);
+  return (
+    <mesh position={[0, y, 0]} geometry={geo} renderOrder={layer}>
+      <meshStandardMaterial color={color} roughness={water ? 0.35 : 1} side={THREE.DoubleSide} {...overlay(layer)} />
+    </mesh>
+  );
+}
+
+const WATER = '#5f7f78', PAVE = '#b9b6ae', LINE = '#d9b21c';
+
 export function ConwayField({ center, heading, lengthM, widthM, wind, getFrame, elevFt }: RunwaySpec & { wind?: { fromDeg: number; kt: number }; getFrame: () => Frame; elevFt: number }) {
-  const H = lengthM / 2;
-  const mid = -77;                                  // midfield before the runway 4 end was extended
-  const connectors = [-H + 6, -H * 0.5, mid, H * 0.42, H - 6];
+  const H = lengthM / 2, TWY = CONWAY.taxiwayX;
   const lights = useMemo(() => {
     const edge: [number, number, number][] = [], taxi: [number, number, number][] = [], green: [number, number, number][] = [];
     for (let z = -H; z <= H + 1; z += (2 * H) / 30) for (const s of [-1, 1]) edge.push([s * (widthM / 2 + 2), 0.6, z]);
-    for (let z = -H; z <= H; z += 61) for (const s of [-1, 1]) taxi.push([TWY + s * (TWY_W / 2 + 1.5), 0.5, z]);
+    for (let z = -H + 30; z <= H - 30; z += 61) for (const s of [-1, 1]) taxi.push([TWY + s * (TWY_W / 2 + 1.5), 0.5, z]);
     for (const e of [-1, 1]) for (const k of [-14, -11, -8, 8, 11, 14]) green.push([k, 0.5, e * (H + 1.5)]);
     return { edge, taxi, green };
-  }, [H, widthM]);
+  }, [H, widthM, TWY]);
+  const [tx, tz] = CONWAY.terminal;
   const buildings: Box[] = [
-    // Terminal ramp: terminal (6,300 sq ft) and community hangar.
-    [-262, mid - 38, 17, 5.2, 35, '#cdbfa8', '#5f6f7c'],
-    [-268, mid + 42, 32, 9, 38, '#e2e4e3', '#7d8890'],
-    // Corporate apron, north end.
-    ...[0, 1, 2, 3].map((i): Box => [-268, -H + 190 + i * 52, 34, 9.5, 40, i % 2 ? '#d9dcdc' : '#e7e6e0', '#6f7b84']),
-    // T-hangars, south end: four rows, 46 units.
-    ...[0, 1, 2, 3].map((i): Box => [-215, H - 420 + i * 42, i < 2 ? 78 : 72, 4.6, 14, '#dcdedb', '#9aa3aa']),
+    ...CONWAY.hangars.map(([x, z, s], i): Box => [x, z, s, 9.5, s, ['#e4e6e4', '#d9dcdc', '#e7e6e0'][i % 3], '#aab2b8']),
+    ...CONWAY.tHangars.map(([x, z]): Box => [x, z, 100, 4.6, 15, '#dcdedb', '#c3c9cd']),
+    [tx, tz, 17, 5.2, 35, '#cdbfa8', '#5f6f7c'],
   ];
-  const line = '#d9b21c';
+  const ramp = CONWAY.aprons[1];
+  const rampX = Math.max(...ramp.map((p) => p[0])), rampZ = ramp.reduce((a, p) => a + p[1], 0) / ramp.length;
   return (
     <group position={[center[0], 0, -center[1]]} rotation={[0, -heading * D2R, 0]}>
-      {/* Mown airfield, then a lighter strip along the runway. */}
-      <Grass x={-95} w={620} l={lengthM + 620} color="#7f9a58" layer={1} y={0.08} />
+      {/* River, side channel and woods northwest of the field */}
+      {CONWAY.woods.map((w, i) => <Patch key={i} pts={w} color="#56693f" layer={0.6} y={0.05} />)}
+      <Patch pts={CONWAY.river} color={WATER} layer={1} y={0.08} water />
+      {CONWAY.channels.map((c, i) => <Ribbon key={i} pts={c.pts} w={c.w} color={WATER} layer={1.2} y={0.09} smooth water />)}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[CONWAY.pond[0], 0.1, CONWAY.pond[1]]} renderOrder={1}><circleGeometry args={[25, 24]} /><meshStandardMaterial color={WATER} roughness={0.35} {...overlay(1)} /></mesh>
+      {/* Mown airfield, then a lighter strip along the runway */}
+      <Grass x={-60} w={330} l={lengthM + 420} color="#7f9a58" layer={1} y={0.08} />
       <Grass x={0} w={150} l={lengthM + 300} color="#8ea864" layer={1.5} y={0.12} />
-      {/* Taxiway and connectors */}
-      <Slab x={TWY} z={0} w={TWY_W} l={lengthM} color="#b0aea8" />
-      <Slab x={TWY} z={0} w={0.4} l={lengthM} color={line} layer={3} y={0.24} />
-      {connectors.map((z) => (
+      {CONWAY.roads.map((r, i) => <Ribbon key={i} pts={r} w={i > 3 ? 7 : 8} color="#8d8b86" layer={2} y={0.18} />)}
+      {/* Taxiway A, connectors, taxilanes and aprons */}
+      <Slab x={TWY} z={0} w={TWY_W} l={lengthM - 12} color={PAVE} />
+      <Slab x={TWY} z={0} w={0.4} l={lengthM - 12} color={LINE} layer={3} y={0.24} />
+      {CONWAY.connectors.map((z) => (
         <group key={z}>
-          <Slab x={TWY / 2} z={z} w={-TWY} l={12} color="#b0aea8" />
-          <Slab x={TWY / 2 - 5} z={z} w={-TWY - 24} l={0.4} color={line} layer={3} y={0.24} />
+          <Slab x={TWY / 2} z={z} w={-TWY + TWY_W} l={12} color={PAVE} />
+          <Slab x={TWY / 2 - 5} z={z} w={-TWY - 24} l={0.4} color={LINE} layer={3} y={0.24} />
           {/* Hold-short lines */}
-          {[-61.6, -60.7, -59.5, -58.6].map((x) => <Slab key={x} x={x} z={z} w={0.35} l={12} color={line} layer={3} y={0.24} />)}
-          <HoldSign x={-61} z={z + 9} />
+          {[-61.6, -60.7, -59.5, -58.6].map((x) => <Slab key={x} x={x} z={z} w={0.35} l={12} color={LINE} layer={3} y={0.24} />)}
+          <HoldSign x={-61} z={z + (z > H - 40 ? -9 : 9)} />
         </group>
       ))}
-      {/* Terminal ramp, corporate apron, T-hangar lanes */}
-      <Slab x={-187} z={mid} w={125} l={170} color="#bbb9b3" />
-      <Slab x={-187} z={-H + 268} w={125} l={220} color="#b6b4ae" />
-      <Slab x={-190} z={H - 357} w={145} l={185} color="#a9a7a2" />
-      {/* Car park and access road */}
-      <Slab x={-310} z={mid} w={40} l={90} color="#6e6e6e" />
-      <Slab x={-345} z={0} w={7} l={lengthM + 620} color="#74726e" />
+      {CONWAY.aprons.map((a, i) => <Patch key={i} pts={a} color={i === 1 ? '#bdbbb4' : PAVE} layer={2} y={0.2} />)}
+      {CONWAY.taxiways.map((t, i) => <Ribbon key={i} pts={t} w={13} color={PAVE} layer={2} y={0.2} />)}
       {buildings.map((b, i) => <Building key={i} b={b} />)}
       {/* Terminal windows */}
-      <mesh position={[-253.3, 2.4, mid - 38]}><boxGeometry args={[0.3, 2.2, 27]} /><meshStandardMaterial color="#36506a" roughness={0.2} metalness={0.4} /></mesh>
-      {/* Self-serve fuel, northwest corner of the terminal ramp */}
-      <group position={[-238, 0, mid - 76]}>
+      <mesh position={[tx + 8.7, 2.4, tz]}><boxGeometry args={[0.3, 2.2, 27]} /><meshStandardMaterial color="#36506a" roughness={0.2} metalness={0.4} /></mesh>
+      {/* Self-serve fuel at the northwest side of the terminal ramp */}
+      <group position={[tx + 14, 0, tz - 34]}>
         <mesh position={[0, 1.6, 0]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[1.4, 1.4, 8, 16]} /><meshStandardMaterial color="#f3f3f0" /></mesh>
         <mesh position={[4, 1, 0]}><boxGeometry args={[0.8, 2, 1]} /><meshStandardMaterial color="#c0282d" /></mesh>
       </group>
       {/* Beacon */}
-      <mesh position={[-300, 9, mid + 75]}><cylinderGeometry args={[0.35, 0.6, 18, 8]} /><meshStandardMaterial color="#d8d8d4" /></mesh>
-      <mesh position={[-300, 18.6, mid + 75]}><boxGeometry args={[1.4, 1.2, 1.4]} /><meshStandardMaterial color="#3a8f5a" /></mesh>
-      {[-62, -46, -30, 12, 28, 44].map((dz, i) => <ParkedPlane key={dz} x={i % 3 === 1 ? -200 : -205} z={mid + dz} turn={Math.PI / 2 + 0.06 * (i - 2)} />)}
-      <WindIndicator x={85} z={-H + 370} heading={heading} wind={wind} />
+      <mesh position={[CONWAY.beacon[0], 9, CONWAY.beacon[1]]}><cylinderGeometry args={[0.35, 0.6, 18, 8]} /><meshStandardMaterial color="#d8d8d4" /></mesh>
+      <mesh position={[CONWAY.beacon[0], 18.6, CONWAY.beacon[1]]}><boxGeometry args={[1.4, 1.2, 1.4]} /><meshStandardMaterial color="#3a8f5a" /></mesh>
+      {[-48, -34, -20, 14, 28, 42].map((dz, i) => <ParkedPlane key={dz} x={rampX - (i % 3 === 1 ? 46 : 50)} z={rampZ + dz} turn={Math.PI / 2 + 0.06 * (i - 2)} />)}
+      {CONWAY.windCones.map(([x, z], i) => <WindIndicator key={i} x={x} z={z} heading={heading} wind={wind} circle={i === 1} />)}
       {([-1, 1] as const).map((end) => (
         <group key={end}>
           <Papi end={end} lengthM={lengthM} widthM={widthM} center={center} heading={heading} getFrame={getFrame} elevFt={elevFt} />
