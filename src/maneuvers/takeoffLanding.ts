@@ -3,7 +3,7 @@ import { std } from './standards';
 import { KCXW } from '../data/airports';
 import { FT, R2D, angDiff, lerp, levelPitch, smoothstep, tasFromIas, wrap360 } from '../engine/kinematics';
 import { SIM_DT, Sim, approachLaw, runwayFrame } from '../engine/sim';
-import type { Frame, ManeuverRun, SceneLabel, SceneMarker, Step, Tolerance } from '../engine/types';
+import type { Frame, ManeuverRun, SceneLabel, Step, Tolerance } from '../engine/types';
 
 /*
  * Takeoff and landing variants, all flown on runway 22 at Conway (KCXW). Calm wind except the crosswind landing.
@@ -125,7 +125,7 @@ export function climbTo(sim: Sim, aglFt: number, fpm: number, during?: () => voi
 export function run(base: {
   id: string; title: string; acsCode: string; acsTask: string; objective: string;
   sim: Sim; rf: Rf; steps: Step[]; tolerances: Tolerance[]; bugs: ManeuverRun['bugs']; notes: string[]; labels?: SceneLabel[];
-  wind?: { fromDeg: number; kt: number }; markers?: SceneMarker[];
+  wind?: { fromDeg: number; kt: number };
 }, cruiseRpm: number): ManeuverRun {
   const frames: Frame[] = base.sim.build(cruiseRpm);
   const duration = frames[frames.length - 1].t;
@@ -139,7 +139,7 @@ export function run(base: {
     scene: {
       groundElevFt: APT.elevFt, roads: [],
       runways: [base.rf.scene],
-      labels: base.labels, markers: base.markers, wind: base.wind,
+      labels: base.labels, wind: base.wind,
       frameRadius: radius, frameCenter: [cx, cn],
     },
     bugs: base.bugs,
@@ -319,7 +319,6 @@ export function buildCrosswindLanding(ac: AircraftProfile, cert: Cert = 'private
     idleAtAlong: rf.threshold - 20, endKias: 14, during: correct,
   });
   const m = sim.marks;
-  const sock = rf.at(aim + 60, 45), toward = wrap360(windFrom + 180);
   const steps: Step[] = [
     { id: 'crab', title: 'Final — crab to stop the drift', start: 0, end: m.slip, detail: [
       `Wind ${fmtH(windFrom)}° at ${XW} kt: a direct crosswind from the right. Know the maximum demonstrated crosswind in your POH/AFM and your own limit.`,
@@ -374,7 +373,6 @@ export function buildCrosswindLanding(ac: AircraftProfile, cert: Cert = 'private
       'Bank and control amounts are illustrative; fly the picture, not a number.',
     ],
     wind: { fromDeg: windFrom, kt: XW },
-    markers: [{ east: sock.e, north: sock.n, kind: 'windsock', heading: toward }],
   }, p.downwindRpm);
 }
 

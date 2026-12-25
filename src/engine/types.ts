@@ -84,7 +84,7 @@ export interface RunwaySpec {
 
 export interface SceneLabel { east: number; north: number; altFt: number; text: string }
 
-export interface SceneMarker { east: number; north: number; kind: 'silo' | 'field' | 'windsock'; width?: number; length?: number; heading?: number; label?: string }
+export interface SceneMarker { east: number; north: number; kind: 'silo' | 'field'; width?: number; length?: number; heading?: number; label?: string }
 
 export interface SceneSpec {
   groundElevFt: number;

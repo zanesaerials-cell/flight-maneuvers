@@ -168,3 +168,11 @@ Flown at each airplane's airwork altitude, heading 360°, in this order:
   - Painted plain white: the source model's green stripes and logos are removed by the prep script.
   - The model came with the left nose baggage door open; it has been closed.
 - **P-Mentor** is an original model built in code for this app (`src/components/PMentorModel.ts`) to the published dimensions (length 6.74 m, span 9.00 m, height 2.50 m, wing area 128 sq ft, two-blade prop), using the P2002 Sierra only as a visual reference. Plain white. Ailerons, flaps, the all-moving stabilator, rudder and propeller move. **check:** overall look and proportions against your airplanes.
+
+## New: Conway airfield, ground and paint (25 Dec) — awaiting review
+
+- **Runway 4/22:** now 6,005 × 100 ft (2025 survey; the runway 4 end was extended). The app used 5,500 ft before.
+- **From published data:** 2-light PAPI on the left at 3.00°, REIL and runway edge lights at both ends, parallel taxiway on the northwest side, terminal ramp midfield, corporate apron north, T-hangars south, fuel at the northwest corner of the terminal ramp.
+- **check:** building, apron, taxiway-connector, beacon and windsock positions are approximate. The Arkansas River and levee are not drawn yet.
+- **check:** the PAPI reads the airplane's real angle. Landings flown on a 3.5° path show two white (slightly high); the real PAPI is set to 3.00°.
+- **Paint:** from photos. DA42 N327TS, P-Mentor N501CA, C172S blue swoosh with no tail number yet. School and maker logos are left off. Lines are approximations.

@@ -21,8 +21,8 @@ function materials() {
     grey: new THREE.MeshStandardMaterial({ name: 'grey', color: '#8a9096', roughness: 0.5, metalness: 0.4 }),
     dark: new THREE.MeshStandardMaterial({ name: 'interior', color: '#2b2f34', roughness: 0.85 }),
     tire: new THREE.MeshStandardMaterial({ name: 'tire', color: '#151617', roughness: 0.95 }),
-    prop: new THREE.MeshStandardMaterial({ name: 'prop', color: '#1d1f22', roughness: 0.6, side: THREE.DoubleSide }),
-    tipPaint: new THREE.MeshStandardMaterial({ name: 'tips', color: '#f2c230', roughness: 0.5, side: THREE.DoubleSide }),
+    prop: new THREE.MeshStandardMaterial({ name: 'prop', color: '#eceeec', roughness: 0.45, side: THREE.DoubleSide }),
+    tipPaint: new THREE.MeshStandardMaterial({ name: 'tips', color: '#c8283a', roughness: 0.5, side: THREE.DoubleSide }),
     glass: new THREE.MeshStandardMaterial({ name: 'glass', color: '#4a6274', roughness: 0.08, metalness: 0.3, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }),
   };
 }

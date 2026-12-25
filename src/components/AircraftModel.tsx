@@ -9,6 +9,7 @@ import type { Frame } from '../engine/types';
 import { D2R } from '../engine/kinematics';
 import { setModelLoading } from '../store/loading';
 import { buildPMentor } from './PMentorModel';
+import { LIVERIES, applyLivery } from './livery';
 import { Cessna172, WHEEL_CONTACTS as PROCEDURAL_CONTACTS } from './Cessna172';
 
 export const rigFor = (ac: AircraftProfile): ModelRig => MODEL_RIGS[ac.id] ?? MODEL_RIGS.c172s;
@@ -36,7 +37,7 @@ export function AircraftModel({ ac, getFrame }: { ac: AircraftProfile; getFrame:
       .finally(() => { if (live) setModelLoading(false); });
     return () => { live = false; };
   }, [url]);
-  if (scene) return <Loaded scene={scene} rig={rig} getFrame={getFrame} />;
+  if (scene) return <Loaded key={ac.id} acId={ac.id} scene={scene} rig={rig} getFrame={getFrame} />;
   // Raise the stand-in so its tires sit where the detailed model's do.
   const lift = PROCEDURAL_CONTACTS[0].y - rig.wheelContacts[0][1];
   return <group position={[0, -lift, 0]}><Cessna172 getFrame={getFrame} lowWing={rig.fallback === 'low-wing'} twin={ac.engines === 2} /></group>;
@@ -69,15 +70,42 @@ function loadModel(url: string) {
       }
       const loader = new GLTFLoader();
       loader.setMeshoptDecoder(MeshoptDecoder);
-      return (await loader.parseAsync(buf, '')).scene;
+      const model = (await loader.parseAsync(buf, '')).scene;
+      fixWinding(model);
+      return model;
     })();
     pending.set(url, p);
   }
   return p;
 }
 
+/** Materials and parts that carry the paint scheme. */
+const SKIN = /^(Body_MAT|paint|DefaultWhite_texture)/;
+const NOT_SKIN = /^(prop|spinner|mainGear|noseGear|gear)/;
 
-function Loaded({ scene, rig, getFrame }: { scene: THREE.Group; rig: ModelRig; getFrame: () => Frame }) {
+/**
+ * Some exports have triangles wound opposite to their normals. With two-sided materials
+ * that lights them inside out (dark on top, bright underneath), so turn those meshes around.
+ */
+function fixWinding(root: THREE.Object3D) {
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
+  root.traverse((o) => {
+    const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+    const idx = g?.index, pos = g?.attributes.position, nor = g?.attributes.normal;
+    if (!idx || !pos || !nor) return;
+    let s = 0;
+    for (let i = 0; i + 2 < idx.count; i += 3) {
+      a.fromBufferAttribute(pos, idx.getX(i)); b.fromBufferAttribute(pos, idx.getX(i + 1)); c.fromBufferAttribute(pos, idx.getX(i + 2));
+      n.fromBufferAttribute(nor, idx.getX(i));
+      s += Math.sign(b.sub(a).cross(c.sub(a)).dot(n));
+    }
+    if (s >= 0) return;
+    for (let i = 0; i + 2 < idx.count; i += 3) { const t = idx.getX(i + 1); idx.setX(i + 1, idx.getX(i + 2)); idx.setX(i + 2, t); }
+    idx.needsUpdate = true;
+  });
+}
+
+function Loaded({ acId, scene, rig, getFrame }: { acId: string; scene: THREE.Group; rig: ModelRig; getFrame: () => Frame }) {
   const gl = useThree((st) => st.gl);
   useEffect(() => { gl.localClippingEnabled = true; }, [gl]);
   const discs = useRef<(THREE.Mesh | null)[]>([]);
@@ -86,6 +114,9 @@ function Loaded({ scene, rig, getFrame }: { scene: THREE.Group; rig: ModelRig; g
   const built = useMemo(() => {
     const root = scene.clone(true);
     root.updateMatrixWorld(true);
+    // Paint while every part is still at rest, before hinges and gear are re-parented.
+    const livery = LIVERIES[acId];
+    if (livery) applyLivery(root, livery, (m, mat) => SKIN.test(mat.name) && !NOT_SKIN.test(m.name));
     const pivots: Record<string, THREE.Group> = {};
     for (const [name, [a, b]] of Object.entries(rig.hinges ?? {})) {
       const part = root.getObjectByName(name);
@@ -185,7 +216,7 @@ function Loaded({ scene, rig, getFrame }: { scene: THREE.Group; rig: ModelRig; g
       if (m && /glass/i.test(m.name)) { m.transparent = true; m.opacity = Math.min(m.opacity, 0.55); m.depthWrite = false; }
     });
     return { root, pivots, spinners, gear, movers };
-  }, [scene, rig]);
+  }, [scene, rig, acId]);
 
   useFrame((_, dt) => {
     const f = getFrame();
