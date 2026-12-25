@@ -254,7 +254,7 @@ function buildCabin(root: THREE.Group, fus: Section[], mat: ReturnType<typeof ma
     const back = new THREE.SphereGeometry(1, 20, 14); back.scale(0.215, 0.33, 0.065); add(back, seatMat, x, 0.12, 0.42, 0.2);
     const head = new THREE.SphereGeometry(1, 16, 12); head.scale(0.12, 0.09, 0.045); add(head, seatMat, x, 0.46, 0.5, 0.15);
   }
-  add(new THREE.BoxGeometry(1.12, 0.02, 1.25), liner, 0, -0.24, 0.12);      // floor, over the wing roots
+  add(new THREE.BoxGeometry(1.08, 0.02, 1.0), liner, 0, -0.24, 0.05);      // floor, over the wing roots
   add(new THREE.BoxGeometry(0.1, 0.12, 0.7), mat.dark, 0, -0.12, -0.1);
   add(new THREE.BoxGeometry(0.9, 0.03, 0.55), liner, 0, 0.12, 0.85);
 
