@@ -26,9 +26,9 @@ Items once marked **check** were technique choices that vary between schools; al
 
 | Maneuver | Shown | Check |
 |---|---|---|
-| Rectangular course | 1,200 × 800 m field, flown ¼ nm (0.29 statute mile) outside, left turns, 45° entry to downwind | ✅ CFI: ¼–½ mile |
-| S-turns | 330 m (1,080 ft) radius, max bank ~41° | ✅ |
-| Turns around a point | 520 m (0.32 statute mile) radius, one left turn, downwind entry, max bank ~29° | ✅ CFI: ¼–½ mile, one lap |
+| Rectangular course | 1,200 × 800 m field, flown ¼ nm (0.29 statute mile) outside, left turns, 45° entry to downwind, 500 m corner radius, max bank ~30° | ✅ CFI: ¼–½ mile. Corners widened 25 Dec (was ~36°) |
+| S-turns | Wings level 3 seconds after each road crossing, then 500 m (1,640 ft) radius, max bank ~30° | Changed 25 Dec: 3-second wait, wider turn |
+| Turns around a point | Downwind entry, wings level 3 seconds past abeam, then an 800 m (0.50 statute mile) circle, one left turn, max bank ~26° | Changed 25 Dec: 3-second wait, wider circle. CFI: ¼–½ mile, one lap |
 
 ## Slow flight and stalls (3,000 ft MSL over 1,000 ft terrain)
 

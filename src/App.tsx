@@ -10,7 +10,7 @@ import { useModelLoading } from './store/loading';
 import { G1000PFD } from './components/G1000PFD';
 import { G3XPFD } from './components/G3XPFD';
 import { ControlsPanel } from './components/ControlsPanel';
-import { AcsPanel, StepsPanel, Transport, activeStepIndex } from './components/Panels';
+import { AcsPanel, StepCaption, StepsPanel, Transport, activeStepIndex } from './components/Panels';
 
 /* Hash routes: #c172s, #c172s--commercial and #c172s--commercial--chandelle. Plain names keep links shareable anywhere. */
 export const routeHref = (acId?: string, cert?: string, mId?: string) =>
@@ -221,6 +221,8 @@ function Viewer({ ac, cert, def }: { ac: AircraftProfile; cert: Cert; def: Maneu
           <span className="view-hint">Drag to look around · pinch or scroll to zoom</span>
           {ac.model?.credit && <a className="model-credit" href={ac.model.creditUrl} target="_blank" rel="noreferrer">{ac.model.credit}</a>}
         </div>
+
+        {!wide && <StepCaption run={run} t={time} />}
 
         <div className="pfd-wrap">{ac.avionics === 'g3x-touch' ? <G3XPFD f={f} run={run} ac={ac} /> : <G1000PFD f={f} run={run} ac={ac} />}</div>
 

@@ -414,6 +414,11 @@ function Marker({ east, north, kind, width = 100, length = 400, heading = 0 }: S
   if (kind === 'silo') {
     return (
       <group position={[east, 0, -north]}>
+        {/* Ground ring, wide enough to find from the top-down camera on a phone. */}
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.4, 0]} renderOrder={2}>
+          <ringGeometry args={[38, 56, 48]} />
+          <meshBasicMaterial color="#ffb020" {...overlay(2)} />
+        </mesh>
         <mesh position={[0, 11, 0]}><cylinderGeometry args={[3.2, 3.2, 22, 20]} /><meshStandardMaterial color="#c9c3b8" roughness={0.8} /></mesh>
         <mesh position={[0, 22, 0]}><sphereGeometry args={[3.2, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2]} /><meshStandardMaterial color="#8e9aa5" roughness={0.5} metalness={0.3} /></mesh>
         <mesh position={[9, 4, 3]}><boxGeometry args={[10, 8, 14]} /><meshStandardMaterial color="#a33a2c" roughness={0.9} /></mesh>

@@ -26,7 +26,8 @@ export interface GroundRefSettings {
   groundElevFt: number;
   ias: number;
   rpm: number;
-  radiusM: number;          // ground-track radius chosen so max bank stays under 45°
+  radiusM: number;          // S-turn ground-track radius, chosen so max bank is about 30°
+  turnDelaySec: number;     // wings level this long after the road (or abeam the point) before rolling in
   /** Turns around a point: radius and number of full circles, if different from the defaults (radiusM, 2). */
   pointRadiusM?: number;
   pointLaps?: number;
@@ -251,8 +252,9 @@ export const C172S: AircraftProfile = {
       groundElevFt: 1000,
       ias: 90,
       rpm: 2200,
-      radiusM: 330,
-      pointRadiusM: 520,      // about 0.3 statute mile (school: 1/4–1/2 mile)
+      radiusM: 500,
+      turnDelaySec: 3,
+      pointRadiusM: 800,      // just under 1/2 statute mile (school: 1/4–1/2 mile)
       pointLaps: 1,
       windFromDeg: 360,
       windKt: 10,
@@ -363,7 +365,7 @@ export const P_MENTOR: AircraftProfile = {
   model: { url: 'procedural:p-mentor', credit: '', creditUrl: '' },
   procedures: {
     steepTurns: { altitudeFt: 3000, groundElevFt: 1000, entryIas: 95, entryRpm: 23, turnRpm: 25, bankDeg: 45, rollRateDps: 10 },
-    sTurns: { aglFt: 800, groundElevFt: 1000, ias: 90, rpm: 20, radiusM: 330, windFromDeg: 360, windKt: 10 },
+    sTurns: { aglFt: 800, groundElevFt: 1000, ias: 90, rpm: 20, radiusM: 500, turnDelaySec: 3, pointRadiusM: 800, pointLaps: 1, windFromDeg: 360, windKt: 10 },
     pattern: {
       takeoffFlaps: 15, groundAccel: 1.5, rotateKias: 53, liftoffKias: 56, climbKias: 70, climbFpm: 750,
       takeoffRpm: 28, climbRpm: 28, downwindKias: 80, downwindRpm: 20, abeamRpm: 14,

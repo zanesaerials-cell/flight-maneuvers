@@ -70,16 +70,16 @@ function recoverAndClimb(sim: Sim, alt: number, fromPitch: number) {
   sim.for(4, () => { sim.holdAlt(alt, 500); s.rudderBias = lerp(s.rudderBias, 0, 0.05); });
 }
 
-const recoverySteps = (ac: AircraftProfile, m: Record<string, number>, from: number): Step[] => {
+const recoverySteps = (ac: AircraftProfile, m: Record<string, number>, from: number, flapsUp = false): Step[] => {
   const q = ac.procedures.perf!;
   return [
     { id: 'recover', title: 'Recover', start: from, end: m.climb, detail: [
       'Reduce the angle of attack first — forward pressure until the warning stops.',
       'Neutralize the controls, level the wings with coordinated inputs.',
-      `Full power, right rudder; flaps to ${fl(ac, q.balkedFlaps)}.`,
+      flapsUp ? 'Full power, right rudder. Flaps are already up.' : `Full power, right rudder; flaps to ${fl(ac, q.balkedFlaps)}.`,
     ] },
-    { id: 'climb', title: 'Climb and clean up', start: m.climb, end: m.level, detail: [
-      `Positive rate${ac.retractable ? ', gear UP' : ''}, ${q.balkedClimbKias} KIAS; remaining flaps up one notch at a time above ${q.balkedFlapsUpKias} KIAS.`,
+    { id: 'climb', title: flapsUp ? 'Climb back to altitude' : 'Climb and clean up', start: m.climb, end: m.level, detail: [
+      flapsUp ? 'Positive rate, accelerate and climb back to the entry altitude.' : `Positive rate${ac.retractable ? ', gear UP' : ''}, ${q.balkedClimbKias} KIAS; remaining flaps up one notch at a time above ${q.balkedFlapsUpKias} KIAS.`,
     ] },
     { id: 'level', title: 'Level off, cruise', start: m.level, end: 0, detail: ['Back at the entry altitude: cruise power, trim, clear the area.'] },
   ];
@@ -212,7 +212,7 @@ export function buildCrossControlStall(ac: AircraftProfile, _cert: Cert = 'cfi')
       `Warning or buffet at about ${hornK} KIAS. Recover now.`,
       'Left to develop, the inside wing drops sharply and the airplane rolls toward inverted — at pattern altitude there is no room to recover.',
     ] },
-    ...recoverySteps(ac, m, m.recover),
+    ...recoverySteps(ac, m, m.recover, true),
   ];
   return airworkRun({
     id: 'cross-control-stall', title: 'Cross-Controlled Stall (Demonstration)', acsCode: 'AI.X.F', acsTask: 'Area X, Task F',

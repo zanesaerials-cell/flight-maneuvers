@@ -1,6 +1,6 @@
 import { pwT, type AircraftProfile } from '../data/aircraft';
 import {
-  D2R, FT, G, KT, R2D, angDiff, finalize, resample, tasFromIas, wrap360, type RawSample,
+  D2R, FT, G, KT, R2D, ROLL_LEAD, angDiff, finalize, resample, tasFromIas, wrap360, type RawSample,
 } from '../engine/kinematics';
 import type { ManeuverRun, Step, Tolerance } from '../engine/types';
 
@@ -109,7 +109,7 @@ export const hdg3 = (h: number) => String(Math.round(wrap360(h)) || 360).padStar
 export function buildRectangularCourse(ac: AircraftProfile): ManeuverRun {
   const { p, altFt, tas } = common(ac);
   // Field 1,200 m east–west × 800 m north–south; fly ¼ nm outside its edges, left turns.
-  const fw = 1200, fh = 800, off = 460, r = 400;
+  const fw = 1200, fh = 800, off = 460, r = 500;   // corner radius keeps the steepest bank near 30°
   const west = -fw / 2 - off, east = fw / 2 + off, south = -fh / 2 - off, north = fh / 2 + off;
   // Enter on a 45° to the downwind leg, then fly the full rectangle once and a bit.
   // Start so the 45° entry turn rolls out exactly on the downwind leg (x = west).
@@ -208,11 +208,16 @@ export function buildTurnsAroundPoint(ac: AircraftProfile): ManeuverRun {
   const R = p.pointRadiusM ?? p.radiusM;
   const laps = p.pointLaps ?? 2;
   const downwind = wrap360(p.windFromDeg + 180);
-  // Enter downwind with the point off the left wing; one or two full left turns.
-  const tb = new TrackBuilder({ e: -R, n: 700, track: downwind }, p.windFromDeg, p.windKt, tas);
+  // Enter downwind with the point off the left wing, hold wings level for turnDelaySec past abeam,
+  // then turn left. The first quarter turn (radius R − L, centred L beyond the point) meets the
+  // circle of radius R around the point tangentially; one or two full turns in all.
+  const gsDown = new TrackBuilder({ e: 0, n: 0, track: downwind }, p.windFromDeg, p.windKt, tas).solve(downwind).gs;
+  const L = 2 * Math.round(((p.turnDelaySec + ROLL_LEAD) * gsDown) / 2);   // straight() steps 2 m
+  const tb = new TrackBuilder({ e: -(R - L), n: 700, track: downwind }, p.windFromDeg, p.windKt, tas);
   tb.straight(700);
-  tb.mark('enter');
-  tb.arc(R, 90, -1); tb.mark('q1');
+  tb.mark('abeam');
+  tb.straight(L);
+  tb.arc(R - L, 90, -1); tb.mark('q1');
   tb.arc(R, 90, -1); tb.mark('q2');
   tb.arc(R, 90, -1); tb.mark('q3');
   tb.arc(R, 90, -1); tb.mark('lap1');
@@ -223,18 +228,24 @@ export function buildTurnsAroundPoint(ac: AircraftProfile): ManeuverRun {
   const frames = finalize(raw, ac, { trim: 0.2, cruiseRpm: p.rpm });
   const duration = frames[frames.length - 1].t;
   const m = tb.marks;
-  const inArc = frames.filter((f) => f.t > m.enter + 2 && f.t < m.lap2 - 2);
+  m.enter = m.abeam + p.turnDelaySec;
+  const inArc = frames.filter((f) => f.t > m.enter + 3 && f.t < m.lap2 - 2);
   const maxB = Math.max(...inArc.map((f) => Math.abs(f.bank))), minB = Math.min(...inArc.map((f) => Math.abs(f.bank)));
   const maxCrab = Math.max(...inArc.map((f) => Math.abs(angDiff(f.track, f.heading))));
   const steps: Step[] = [
-    { id: 'entry', title: 'Enter downwind, point off the left wing', start: 0, end: m.enter, detail: [
+    { id: 'entry', title: 'Enter downwind, point off the left wing', start: 0, end: m.abeam, detail: [
       `Pick a prominent point (a silo here) with landing options nearby; ${p.aglFt} ft AGL.`,
       `${p.ias} KIAS, about ${pwT(ac, p.rpm)}. Wind ${hdg3(p.windFromDeg)}° at ${p.windKt} kt.`,
-      `Enter on the downwind side so the first bank is the steepest. Radius about ${Math.round(R / FT).toLocaleString()} ft (${(R / 1609.34).toFixed(2)} statute mile).`,
+      `Enter on the downwind side so the first bank is the steepest. Pass abeam about ${((R - L) / 1609.34).toFixed(2)} statute mile from the point.`,
     ] },
-    { id: 'downwind', title: 'Abeam the point downwind — steepest bank', start: m.enter, end: m.q1, detail: [
+    { id: 'wait', title: `Abeam the point — wait ${p.turnDelaySec} seconds`, start: m.abeam, end: m.enter, detail: [
+      `Hold wings level and count ${p.turnDelaySec} seconds before turning.`,
+      'The wait gives you room for a wider circle, so you need less bank all the way around.',
+    ] },
+    { id: 'downwind', title: 'Roll into the left turn — steepest bank', start: m.enter, end: m.q1, detail: [
       `Highest groundspeed: steepest bank, about ${Math.round(maxB)}°.`,
       'Shallow the bank as the turn carries you crosswind.',
+      `Settle onto a circle about ${(Math.round(R / FT / 10) * 10).toLocaleString()} ft (${(R / 1609.34).toFixed(2)} statute mile) from the point and hold that distance.`,
     ] },
     { id: 'crosswind1', title: 'Crosswind — crab toward the point', start: m.q1, end: m.q2, detail: [
       `Wind pushes you away from the point: nose angled up to about ${Math.round(maxCrab)}° toward the wind.`,
@@ -261,7 +272,8 @@ export function buildTurnsAroundPoint(ac: AircraftProfile): ManeuverRun {
     scene: {
       groundElevFt: p.groundElevFt, roads: [],
       markers: [{ east: 0, north: 0, kind: 'silo', label: 'Point' }],
-      frameRadius: R * 2.2, frameCenter: [0, 150],
+      labels: [{ east: 0, north: 0, altFt: p.groundElevFt + 140, text: 'Point' }],
+      frameRadius: R * 1.5, frameCenter: [0, 0],
       wind: { fromDeg: p.windFromDeg, kt: p.windKt },
     },
     bugs: { altitudeFt: altFt, heading: downwind, ias: p.ias },

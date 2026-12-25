@@ -235,7 +235,7 @@ export function buildEightsOnPylons(ac: AircraftProfile, _cert: Cert = 'commerci
       'Pick two pylons about ½–1 mile apart on a line perpendicular to the wind, with landing options nearby.',
       `Pivotal altitude ≈ groundspeed² ÷ 11.3. At ${Math.round(tas)} kt in calm air that is about ${n(tas * tas / 11.3)} ft AGL.`,
       `Cruise ${pwT(ac, g.rpm)}, ${ias} KIAS, at or below Va. Wind ${hdg3(g.windFromDeg)}° at ${g.windKt} kt.`,
-      'Cross midway between the pylons at 45° to their line, with the wind behind.',
+      'Cross midway between the pylons at about 30° to the line joining them, with the wind behind.',
     ] },
     { id: 'b1', title: 'First pylon: roll in, wingtip on the pylon', start: m.arcB, end: m.B1, detail: [
       'As the pylon comes abeam, roll in — about 30–40° at the steepest.',

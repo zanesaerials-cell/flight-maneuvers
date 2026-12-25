@@ -10,6 +10,8 @@ export const R2D = 180 / Math.PI;
 export const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 export const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
 export const wrap360 = (d: number) => ((d % 360) + 360) % 360;
+/** Ground-reference bank is smoothed, so the roll starts about this long before the arc does (s). */
+export const ROLL_LEAD = 1.2;
 /** Signed shortest difference b − a, in (−180, 180]. */
 export const angDiff = (a: number, b: number) => {
   const d = wrap360(b - a);

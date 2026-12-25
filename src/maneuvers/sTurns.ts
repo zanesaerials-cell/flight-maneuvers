@@ -1,6 +1,6 @@
 import { pwT, type AircraftProfile } from '../data/aircraft';
 import {
-  D2R, FT, G, KT, R2D, angDiff, finalize, resample, tasFromIas, wrap360, type RawSample,
+  D2R, FT, G, KT, R2D, ROLL_LEAD, angDiff, finalize, resample, tasFromIas, wrap360, type RawSample,
 } from '../engine/kinematics';
 import type { ManeuverRun, Step, Tolerance } from '../engine/types';
 
@@ -9,7 +9,9 @@ const DT = 0.05;
 /**
  * S-turns across a road — ACS PA.V.B (ground reference maneuvers).
  *
- * The ground track is two perfect semicircles. Everything else — groundspeed,
+ * After each road crossing the wings stay level for a few seconds, then the
+ * turn is a perfect semicircle, rolling out in time to recross wings level.
+ * The delay leaves room for a wider, shallower turn. Everything else — groundspeed,
  * wind-correction (crab) angle and the bank needed at each point — is solved
  * from the wind, so the steep-on-downwind / shallow-on-upwind pattern falls
  * out of the physics rather than being hand-drawn.
@@ -54,6 +56,20 @@ export function buildSTurns(ac: AircraftProfile): ManeuverRun {
   }
   marks.cross1 = t;
 
+  /** Wings-level leg on a north/south track (180 or 0). */
+  const straight = (track: 0 | 180, len: number) => {
+    const { gs, heading } = solve(track);
+    const from = pts[pts.length - 1];
+    const count = Math.ceil(len / 2);
+    for (let i = 1; i <= count; i++) {
+      t += len / count / gs;
+      pts.push({ t, east: from.east, north: from.north + (track === 0 ? 1 : -1) * (len * i) / count, heading, gs });
+    }
+  };
+  // Distance flown between the road and the arc on each side, so the roll-in starts turnDelaySec after crossing.
+  const d1 = (p.turnDelaySec + ROLL_LEAD) * solve(180).gs;
+  const d2 = (p.turnDelaySec + ROLL_LEAD) * solve(0).gs;
+
   const arc = (center: [number, number], from: number, to: number, dir: -1 | 1) => {
     const dchi = 0.25 * (to > from ? 1 : -1);
     const count = Math.round(Math.abs(to - from) / 0.25);
@@ -70,10 +86,16 @@ export function buildSTurns(ac: AircraftProfile): ManeuverRun {
   };
 
   // First half: downwind side, turning left from downwind (180) through east to upwind (0).
-  arc([R, 0], 180, 0, -1);
+  straight(180, d1);
+  arc([R, -d1], 180, 0, -1);
+  marks.out1 = t;
+  straight(0, d1);
   marks.cross2 = t;
   // Second half: upwind side, turning right from upwind (0) through east back to downwind (180).
-  arc([3 * R, 0], 0, 180, 1);
+  straight(0, d2);
+  arc([3 * R, d2], 0, 180, 1);
+  marks.out2 = t;
+  straight(180, d2);
   marks.cross3 = t;
 
   // Exit leg downwind.
@@ -110,14 +132,16 @@ export function buildSTurns(ac: AircraftProfile): ManeuverRun {
   const frames = finalize(raw, ac, { trim: 0.2, cruiseRpm: p.rpm });
   const duration = frames[frames.length - 1].t;
 
-  const inArc = frames.filter((f) => f.t > marks.cross1 + 1 && f.t < marks.cross3 - 1);
+  const inArc = frames.filter((f) => f.t > marks.cross1 && f.t < marks.cross3);
   const maxBank = Math.max(...inArc.map((f) => Math.abs(f.bank)));
-  const minBankNearCross2 = Math.min(...frames.filter((f) => Math.abs(f.t - marks.cross2) < 3 && Math.abs(f.t - marks.cross2) > 1.2).map((f) => Math.abs(f.bank)));
+  const roll1 = marks.cross1 + p.turnDelaySec, roll2 = marks.cross2 + p.turnDelaySec;
+  // Bank just after the roll-in on the upwind side.
+  const upwindBank = Math.abs(frames[Math.round((roll2 + 2 * ROLL_LEAD) / DT)].bank);
   const gsDown = solve(downwind).gs / KT;
   const gsUp = solve(p.windFromDeg).gs / KT;
   const crab = Math.max(...inArc.map((f) => Math.abs(angDiff(f.track, f.heading))));
-  const mid1 = (marks.cross1 + marks.cross2) / 2;
-  const mid2 = (marks.cross2 + marks.cross3) / 2;
+  const mid1 = (roll1 + marks.out1) / 2;
+  const mid2 = (roll2 + marks.out2) / 2;
 
   const steps: Step[] = [
     {
@@ -131,10 +155,16 @@ export function buildSTurns(ac: AircraftProfile): ManeuverRun {
       ],
     },
     {
-      id: 'cross-1', title: 'Cross the road — steepest bank', start: marks.cross1, end: mid1,
+      id: 'wait-1', title: `Cross the road — wait ${p.turnDelaySec} seconds`, start: marks.cross1, end: roll1,
+      detail: [
+        `Cross the road wings level and hold it: count ${p.turnDelaySec} seconds before turning.`,
+        'The wait gives you room for a wider turn, so you need less bank all the way around.',
+      ],
+    },
+    {
+      id: 'cross-1', title: 'Roll into the left turn — steepest bank', start: roll1, end: mid1,
       detail: [
         `Groundspeed is highest here (about ${Math.round(gsDown)} kt), so the bank is steepest — about ${Math.round(maxBank)}°.`,
-        'Cross the road wings level, then roll into the left turn immediately.',
         'Coordinated left aileron and left rudder; back pressure to hold altitude.',
       ],
     },
@@ -143,14 +173,19 @@ export function buildSTurns(ac: AircraftProfile): ManeuverRun {
       detail: [
         'As the turn carries you crosswind and then into the wind, groundspeed falls — gradually decrease the bank.',
         `Crabbing into the wind keeps the semicircle round: the nose points up to about ${Math.round(crab)}° into the wind from the ground track.`,
-        'Aim to arrive back at the road wings level, heading straight into the wind.',
+        'Roll out just before the road and cross it wings level, heading straight into the wind.',
       ],
     },
     {
-      id: 'cross-2', title: 'Cross upwind — shallowest bank, reverse', start: marks.cross2, end: mid2,
+      id: 'wait-2', title: `Cross upwind — wait ${p.turnDelaySec} seconds`, start: marks.cross2, end: roll2,
       detail: [
-        `Groundspeed is lowest here (about ${Math.round(gsUp)} kt), so the bank is shallowest — about ${Math.round(minBankNearCross2)}°.`,
-        'Cross the road wings level heading into the wind, then roll into the right turn.',
+        `Cross the road wings level into the wind and count ${p.turnDelaySec} seconds again before reversing.`,
+      ],
+    },
+    {
+      id: 'cross-2', title: 'Roll into the right turn — shallowest bank', start: roll2, end: mid2,
+      detail: [
+        `Groundspeed is lowest here (about ${Math.round(gsUp)} kt), so the bank is shallowest — about ${Math.round(upwindBank)}°.`,
         'Start with a shallow bank — rolling in too steep here is the most common error.',
       ],
     },
@@ -158,14 +193,14 @@ export function buildSTurns(ac: AircraftProfile): ManeuverRun {
       id: 'steepen', title: 'Steepen the bank as you turn downwind', start: mid2, end: marks.cross3,
       detail: [
         'Groundspeed rises as the tail comes into the wind — progressively steepen the bank.',
-        `Back near the road, bank is about ${Math.round(maxBank)}° again; keep it under 45°.`,
+        `Coming around to downwind, bank is about ${Math.round(maxBank)}° again; keep it under 45°.`,
         'Hold altitude with back pressure as the bank increases.',
       ],
     },
     {
       id: 'complete', title: 'Cross the road wings level downwind', start: marks.cross3, end: duration,
       detail: [
-        'Roll out so the wings are level directly over the road, heading downwind.',
+        'Roll out just before the road so you cross it wings level, heading downwind.',
         'Continue the pattern or exit. Altitude and airspeed within standards throughout.',
       ],
     },
@@ -196,7 +231,7 @@ export function buildSTurns(ac: AircraftProfile): ManeuverRun {
     title: 'S-Turns',
     acsCode: 'PA.V.B',
     acsTask: 'Area V, Task B',
-    objective: 'Two equal half-circles either side of a road, correcting for wind so the ground track stays round.',
+    objective: 'Two equal-radius half-circles either side of a road, each started a few seconds after crossing, correcting for wind so the ground track stays round.',
     frames, dt: DT, duration, steps, tolerances,
     scene: {
       groundElevFt: p.groundElevFt,
@@ -208,7 +243,7 @@ export function buildSTurns(ac: AircraftProfile): ManeuverRun {
     bugs: { altitudeFt: altFt, heading: downwind, ias: p.ias },
     notes: [
       `Wind ${String(p.windFromDeg).padStart(3, '0')}° at ${p.windKt} kt. The magenta line is the ground track; the shadow shows it on the ground.`,
-      `Ground-track radius ${Math.round(R / FT).toLocaleString()} ft, chosen so the steepest bank stays under 45°.`,
+      `Ground-track radius ${Math.round(R / FT).toLocaleString()} ft, which keeps the steepest bank near ${Math.round(maxBank)}°. Turns start ${p.turnDelaySec} seconds after each road crossing.`,
     ],
   };
 }

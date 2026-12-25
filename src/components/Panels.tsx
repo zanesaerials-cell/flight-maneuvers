@@ -43,6 +43,17 @@ export function StepsPanel({ run, t, source }: { run: ManeuverRun; t: number; so
   );
 }
 
+/** Current step under the 3D view, for phones where the step list is below the fold. */
+export function StepCaption({ run, t }: { run: ManeuverRun; t: number }) {
+  const i = activeStepIndex(run, t);
+  return (
+    <div className="step-caption">
+      <span className="step-caption-num">{i + 1}</span>
+      <span className="step-caption-title">{run.steps[i].title}</span>
+    </div>
+  );
+}
+
 export function AcsPanel({ run, f }: { run: ManeuverRun; f: Frame }) {
   return (
     <section className="acs" aria-label="ACS standards">

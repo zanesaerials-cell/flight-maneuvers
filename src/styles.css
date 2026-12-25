@@ -114,6 +114,11 @@ a.m-row .m-title::after { content: ''; display: inline-block; width: 8px; height
 .view-hint { position: absolute; right: 10px; top: 14px; font-size: 13px; color: rgba(20,25,30,0.7); pointer-events: none; }
 .wind-tag { background: rgba(20,23,27,0.85); color: #fff; padding: 3px 8px; border-radius: 3px; font: 600 14px 'Barlow Semi Condensed', sans-serif; white-space: nowrap; }
 
+/* Current step under the 3D view (narrow screens) */
+.step-caption { display: flex; align-items: center; gap: 8px; padding: 5px 10px; background: var(--bezel-2); border: 1px solid var(--line); border-radius: var(--radius-s); font-size: 16px; font-weight: 600; line-height: 1.25; flex: none; }
+.step-caption-num { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--magenta); color: #fff; font-size: 13px; font-weight: 700; }
+.step-caption-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* Controls */
 .controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .instr { margin: 0; background: var(--bezel-2); border: 1px solid var(--line); border-radius: var(--radius-m); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
@@ -196,7 +201,7 @@ a.m-row .m-title::after { content: ''; display: inline-block; width: 8px; height
 @media (max-width: 999px) {
   .viewer { height: auto; min-height: 100%; }
   .stage { display: flex; flex-direction: column; padding-block: 8px 0; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
-  .view3d { height: 46vh; min-height: 260px; flex: none; }
+  .view3d { height: 41vh; min-height: 260px; flex: none; }
   .pfd-wrap { border-width: 4px; padding: 3px; max-width: 560px; width: 100%; margin: 0 auto; }
   .tabs-wrap { padding-bottom: 12px; }
   .tabs { display: flex; position: sticky; top: 0; background: var(--bezel); z-index: 2; border-bottom: 1px solid var(--line); }
