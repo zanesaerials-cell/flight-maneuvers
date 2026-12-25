@@ -1,11 +1,14 @@
 import { fl, pwFrac, pwT, type AircraftProfile, type Cert } from '../data/aircraft';
 import { std } from './standards';
+import { PAPI_DEG, fpm3 } from './takeoffLanding';
 import { KCXW, type AirportDef } from '../data/airports';
 import {
   D2R, FT, G, KT, R2D, angDiff, clamp, ease, finalize, lerp, smoothstep, tasFromIas, wrap360, type RawSample,
 } from '../engine/kinematics';
 import type { ManeuverRun, SceneLabel, Step, Tolerance } from '../engine/types';
 
+/** Extra downwind before turning base, metres. */
+const BASE_EXTRA_M = 350;
 const DT = 0.05;
 
 type V2 = { e: number; n: number };
@@ -39,7 +42,7 @@ export function buildPattern(ac: AircraftProfile, cert: Cert = 'private', apt: A
   const lateral = (q: V2) => dot(q, side);
   const threshold = -L / 2;                      // along-coordinate of the landing threshold
   const departEnd = L / 2;
-  const tdAlong = threshold + 1150 * FT;         // touchdown point
+  const tdAlong = threshold + 1070 * FT;         // touchdown point
   const aimAlong = threshold + 1000 * FT;        // ACS "specified point"
 
   // ---------- Live state ----------
@@ -202,7 +205,8 @@ export function buildPattern(ac: AircraftProfile, cert: Cert = 'private', apt: A
   // Abeam the numbers: power back, first notch of flaps, start down.
   target.rpm = p.abeamRpm; target.throttle = pwFrac(ac, p.abeamRpm); target.ias = p.abeamKias; target.accel = 1.0; target.flaps = p.abeamFlaps; target.trim = 0.3;
   // Turn base when the threshold is 45° behind the wing: distance past it equals the lateral offset.
-  while (threshold - along(pos()) < lateral(pos())) tick();
+  // A little further out than that, so a 3° final starts at a comfortable height.
+  while (threshold - along(pos()) < lateral(pos()) + BASE_EXTRA_M) tick();
   mark('baseTurn');
   const baseHdg = wrap360(rwyHdg - 90 * turnSign);
   turnTo(baseHdg);
@@ -250,20 +254,25 @@ export function buildPattern(ac: AircraftProfile, cert: Cert = 'private', apt: A
   }
 
   // ---------- Descent profile from abeam to touchdown ----------
-  // A straight descent path (≈ 600 fpm at 80 kt) that blends into a
-  // rounded flare in the last 120 m so vertical speed is near zero at touchdown.
+  // A straight descent from abeam to the rollout on final, then a 3° path (one white,
+  // one red on the PAPI) that blends into a rounded flare in the last 120 m so vertical
+  // speed is near zero at touchdown.
   const iAbeam = raw.findIndex((r) => r.t >= marks.abeam);
   const iTd = raw.findIndex((r) => r.t >= marks.touchdown);
   const S = dists[iTd] - dists[iAbeam];
   const H = apt.tpaAglFt * FT;
   const sf = 120;
-  const a = H / (S - sf / 2);
+  const a = Math.tan(PAPI_DEG * D2R);
+  const J = dists[iTd] - dists[finalStartIdx];
+  const ease0 = 250;                                  // metres to pitch over into the descent abeam
+  const steeper = (H + a * ease0 / 2 - a * (S - sf / 2)) / (S - J - ease0 / 2);   // extra slope before final
+  const ramp = (x: number, w = 180) => (x <= -w ? 0 : x >= w ? x : ((x + w) ** 2) / (4 * w));
   const c = a / (2 * sf);
   for (let i = iAbeam; i <= iTd; i++) {
     const rem = dists[iTd] - dists[i];
-    const h = rem > sf ? a * rem + (H - a * S) : c * rem * rem;
-    const blend = smoothstep(0, 250, dists[i] - dists[iAbeam]);
-    raw[i].altFt = elev + (H - (H - h) * blend) / FT;
+    const h = rem > sf ? a * (rem - sf / 2) + steeper * ramp(rem - J) : c * rem * rem;
+    const x = dists[i] - dists[iAbeam];
+    raw[i].altFt = elev + (x < ease0 ? H - ((a + steeper) * x * x) / (2 * ease0) : h) / FT;
   }
   for (let i = iTd; i < raw.length; i++) raw[i].altFt = elev;
 
@@ -364,7 +373,7 @@ export function buildPattern(ac: AircraftProfile, cert: Cert = 'private', apt: A
     {
       id: 'base', title: 'Turn base', start: marks.baseTurn, end: marks.finalTurn,
       detail: [
-        'Turn when the runway threshold is about 45° behind the wing.',
+        'Turn when the runway threshold is about 45° behind the wing, or just past it.',
         `${p.turnBankDeg}° bank to ${fmtH(baseHdg)}. Announce base.`,
         p.baseFlaps !== p.abeamFlaps ? `Flaps ${fl(ac, p.baseFlaps)}, ${p.baseKias} KIAS, trim.` : `${p.baseKias} KIAS, keep descending, trim.`,
         'Look down the final approach path for traffic before turning final.',
@@ -376,7 +385,7 @@ export function buildPattern(ac: AircraftProfile, cert: Cert = 'private', apt: A
         `Lead the turn so you roll out on the extended centerline, heading ${fmtH(rwyHdg)}.`,
         `Flaps ${fl(ac, p.finalFlaps)}, ${p.finalKias} KIAS. Trim.`,
         `Pick your aim point — shown 1,000 ft down the runway. Keep it fixed in the windshield.`,
-        'Stabilized: on speed, on centerline, about 500 fpm down.',
+        `Stabilized: on speed, on centerline, on the 3° glidepath (one white, one red on the PAPI), about ${fpm3(p.finalKias)} fpm down.`,
       ],
     },
     {

@@ -114,7 +114,7 @@ function Papi({ end, lengthM, widthM, getFrame, center, heading, elevFt }: { end
     // Outer box 2.75°, inner box 3.25°: one white and one red on the 3.00° path.
     [3.25, 2.75].forEach((a, i) => mats.current[i]?.color.set(dist < 0 ? '#555' : ang > a ? '#ffffff' : '#ff1d10'));
     // The lamps are far brighter than their size: keep them visible down the approach.
-    lamps.current.forEach((l) => l?.scale.setScalar(THREE.MathUtils.clamp(l.getWorldPosition(at).distanceTo(camera.position) / 110, 1, 5)));
+    lamps.current.forEach((l) => l?.scale.setScalar(THREE.MathUtils.clamp(l.getWorldPosition(at).distanceTo(camera.position) / 85, 1, 11)));
   });
   return (
     <group>

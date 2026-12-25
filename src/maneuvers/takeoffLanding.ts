@@ -14,6 +14,13 @@ import type { Frame, ManeuverRun, SceneLabel, Step, Tolerance } from '../engine/
 export const APT = KCXW;
 export const END = '22';
 
+/** Conway's PAPI angle, flown on normal, crosswind and pattern landings. */
+export const PAPI_DEG = 3;
+/** The path is aimed this far short of the touchdown markers, so the flare ends just past them. */
+const FLOAT_M = 21;
+/** Descent rate on a 3° path at a speed, to the nearest 50 fpm. */
+export const fpm3 = (kias: number) => Math.round((kias * 101.27 * Math.tan((PAPI_DEG * Math.PI) / 180)) / 50) * 50;
+
 export type Rf = ReturnType<typeof runwayFrame>;
 const fmtH = (h: number) => String(Math.round(wrap360(h)) || 360).padStart(3, '0');
 const n = (x: number) => Math.round(x).toLocaleString();
@@ -222,19 +229,20 @@ export function buildNormalLanding(ac: AircraftProfile, cert: Cert = 'private'):
   const { p } = needs(ac);
   const rf = runwayFrame(APT, END);
   const aim = rf.threshold + 1000 * FT;
-  const path = 3.5;
+  const path = PAPI_DEG;
   const dist = 2100;
-  const sim = finalSim(ac, rf, dist, aim, dist * Math.tan(path * Math.PI / 180) / FT, p.finalKias, p.finalFlaps, p.abeamRpm, 0.45);
+  const sim = finalSim(ac, rf, dist, aim, dist * Math.tan(path * Math.PI / 180) / FT, p.finalKias, p.finalFlaps, p.abeamRpm, 0.45, path);
   sim.tgt.ias = p.finalKias;
   sim.for(0.5);
-  finalToStop(sim, rf, { aimAlong: aim - Math.max(0, p.finalKias - 65) * 2.2, pathDeg: path, tdKias: p.touchdownKias, decel: p.landingDecel, idleAtAlong: rf.threshold - 20 });
+  finalToStop(sim, rf, { aimAlong: aim - FLOAT_M - Math.max(0, p.finalKias - 65) * 1.2, pathDeg: path, tdKias: p.touchdownKias, decel: p.landingDecel, idleAtAlong: rf.threshold - 20 });
   const m = sim.marks;
   const mid = (m.idle - 0) * 0.55;
   const steps: Step[] = [
     { id: 'final', title: 'Stabilized on final', start: 0, end: mid, detail: [
       `Flaps ${fl(ac, p.finalFlaps)}, ${p.finalKias} KIAS, about ${pwT(ac, p.abeamRpm)}, trimmed.`,
       ...gearDownLine(ac),
-      'On centerline, on a steady glidepath of roughly 3–4°, about 500 fpm down.',
+      `On centerline, on a steady 3° glidepath, about ${fpm3(p.finalKias)} fpm down. The PAPI shows one white, one red.`,
+      'Two white: you are high. Two red: you are low.',
       'Aim point is the 1,000 ft markers — it stays fixed in the windshield when the path is right.',
     ] },
     { id: 'aim', title: 'Hold the aim point', start: mid, end: m.idle, detail: [
@@ -274,12 +282,12 @@ export function buildCrosswindLanding(ac: AircraftProfile, cert: Cert = 'private
   const { p, q } = needs(ac);
   const rf = runwayFrame(APT, END);
   const aim = rf.threshold + 1000 * FT;
-  const path = 3.5, dist = 2300;
+  const path = PAPI_DEG, dist = 2300;
   const XW = 10, BANK = 5;                         // direct crosswind from the right, kt; wing-low bank shown, deg
   const windFrom = wrap360(rf.hdg + 90);
   // The C172S guide avoids slips with more than 20° of flaps, so it lands with 20° here.
   const flaps = ac.id === 'c172s' ? q.balkedFlaps : p.finalFlaps;
-  const sim = finalSim(ac, rf, dist, aim, dist * Math.tan(path * Math.PI / 180) / FT, p.finalKias, flaps, p.abeamRpm, 0.45);
+  const sim = finalSim(ac, rf, dist, aim, dist * Math.tan(path * Math.PI / 180) / FT, p.finalKias, flaps, p.abeamRpm, 0.45, path);
   const s = sim.s;
   sim.xwindKt = XW;
   s.noTurn = true;
@@ -315,7 +323,7 @@ export function buildCrosswindLanding(ac: AircraftProfile, cert: Cert = 'private
     s.hdg = rf.hdg + s.yaw;
   };
   finalToStop(sim, rf, {
-    aimAlong: aim - Math.max(0, p.finalKias - 65) * 2.2, pathDeg: path, tdKias: p.touchdownKias, decel: p.landingDecel,
+    aimAlong: aim - FLOAT_M - Math.max(0, p.finalKias - 65) * 1.2, pathDeg: path, tdKias: p.touchdownKias, decel: p.landingDecel,
     idleAtAlong: rf.threshold - 20, endKias: 14, during: correct,
   });
   const m = sim.marks;
