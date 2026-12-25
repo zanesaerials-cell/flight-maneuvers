@@ -103,6 +103,8 @@ function Papi({ end, lengthM, widthM, getFrame, center, heading, elevFt }: { end
   // end −1: runway 22 threshold (−z). The landing pilot's left is +x there, −x at the runway 4 end.
   // Set back so the 3° path crosses the threshold at the published height.
   const z = end * (lengthM / 2 - ((end === 1 ? 44 : 40) * FT) / Math.tan(3 * D2R)), side = -end;
+  // Closer than this the pilot is beside the beams, not in them, so the reading stops climbing.
+  const NEAR = 135;
   const mats = useRef<(THREE.MeshBasicMaterial | null)[]>([]), lamps = useRef<(THREE.Mesh | null)[]>([]);
   const at = useMemo(() => new THREE.Vector3(), []);
   useFrame(({ camera }) => {
@@ -110,7 +112,7 @@ function Papi({ end, lengthM, widthM, getFrame, center, heading, elevFt }: { end
     const de = f.east - center[0], dn = f.north - center[1];
     const alongZ = -(de * Math.sin(h) + dn * Math.cos(h));
     const dist = (alongZ - z) * end;
-    const ang = Math.atan2((f.altFt - elevFt + 5) * FT, Math.max(1, dist)) / D2R;
+    const ang = Math.atan2((f.altFt - elevFt + 5) * FT, Math.max(NEAR, dist)) / D2R;
     // Outer box 2.75°, inner box 3.25°: one white and one red on the 3.00° path.
     [3.25, 2.75].forEach((a, i) => mats.current[i]?.color.set(dist < 0 ? '#555' : ang > a ? '#ffffff' : '#ff1d10'));
     // The lamps are far brighter than their size: keep them visible down the approach.

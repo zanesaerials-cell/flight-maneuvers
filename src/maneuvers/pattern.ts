@@ -1,6 +1,6 @@
 import { fl, pwFrac, pwT, type AircraftProfile, type Cert } from '../data/aircraft';
 import { std } from './standards';
-import { PAPI_DEG, TOUCHDOWN_M, fpm3 } from './takeoffLanding';
+import { AIM_M, PAPI_DEG, TOUCHDOWN_M, fpm3 } from './takeoffLanding';
 import { KCXW, type AirportDef } from '../data/airports';
 import {
   D2R, FT, G, KT, R2D, angDiff, clamp, ease, finalize, lerp, smoothstep, tasFromIas, wrap360, type RawSample,
@@ -42,7 +42,7 @@ export function buildPattern(ac: AircraftProfile, cert: Cert = 'private', apt: A
   const lateral = (q: V2) => dot(q, side);
   const threshold = -L / 2;                      // along-coordinate of the landing threshold
   const departEnd = L / 2;
-  const tdAlong = threshold + TOUCHDOWN_M + 70 * FT;         // touchdown point
+  const tdAlong = threshold + TOUCHDOWN_M + 60 * FT;         // touchdown point
   const aimAlong = threshold + TOUCHDOWN_M;        // ACS "specified point"
 
   // ---------- Live state ----------
@@ -224,10 +224,10 @@ export function buildPattern(ac: AircraftProfile, cert: Cert = 'private', apt: A
   while (along(pos()) < tdAlong) {
     const toGo = tdAlong - along(pos());
     if (along(pos()) > threshold - 30 && target.rpm !== ac.rpm.idle) { mark('threshold'); target.rpm = ac.rpm.idle; target.throttle = 0; }
-    if (toGo < 150) {
-      target.ias = lerp(p.touchdownKias, p.finalKias, toGo / 150);
+    if (toGo < 240) {
+      target.ias = lerp(p.touchdownKias, p.finalKias, toGo / 240);
       target.accel = 3;
-      s.elevBias = lerp(0.5, 0.15, toGo / 150);
+      s.elevBias = lerp(0.5, 0.15, toGo / 240);
     }
     tick();
   }
@@ -255,13 +255,13 @@ export function buildPattern(ac: AircraftProfile, cert: Cert = 'private', apt: A
 
   // ---------- Descent profile from abeam to touchdown ----------
   // A straight descent from abeam to the rollout on final, then a 3° path (one white,
-  // one red on the PAPI) that blends into a rounded flare in the last 120 m so vertical
+  // one red on the PAPI) that blends into a rounded flare from about 20 ft so vertical
   // speed is near zero at touchdown.
   const iAbeam = raw.findIndex((r) => r.t >= marks.abeam);
   const iTd = raw.findIndex((r) => r.t >= marks.touchdown);
   const S = dists[iTd] - dists[iAbeam];
   const H = apt.tpaAglFt * FT;
-  const sf = 120;
+  const sf = 2 * (tdAlong - threshold - AIM_M);   // the path meets the runway at the aim point
   const a = Math.tan(PAPI_DEG * D2R);
   const J = dists[iTd] - dists[finalStartIdx];
   const ease0 = 250;                                  // metres to pitch over into the descent abeam
@@ -384,7 +384,7 @@ export function buildPattern(ac: AircraftProfile, cert: Cert = 'private', apt: A
       detail: [
         `Lead the turn so you roll out on the extended centerline, heading ${fmtH(rwyHdg)}.`,
         `Flaps ${fl(ac, p.finalFlaps)}, ${p.finalKias} KIAS. Trim.`,
-        `Pick your aim point — shown a little before the 1,000 ft markers. Keep it fixed in the windshield.`,
+        `Aim two centerline stripes before the 1,000 ft markers and plan to touch down on them. Keep the aim point fixed in the windshield.`,
         `Stabilized: on speed, on centerline, on the 3° glidepath (one white, one red on the PAPI), about ${fpm3(p.finalKias)} fpm down.`,
       ],
     },

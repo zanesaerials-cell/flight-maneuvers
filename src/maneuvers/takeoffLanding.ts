@@ -17,13 +17,15 @@ export const END = '22';
 /** Conway's PAPI angle, flown on normal, crosswind and pattern landings. */
 export const PAPI_DEG = 3;
 /**
- * Selected touchdown point for those landings, metres past the threshold: 700 ft, ahead of the
- * 1,000 ft markers. The path meets the runway a little before it and the flare carries the
- * airplane there. This keeps the pilot in the PAPI beam (one white, one red) down to the flare,
- * where it turns to two red, as it does on the real runway 22.
+ * School technique for those landings: aim two centerline stripes before the 1,000 ft markers and
+ * let the flare carry the airplane to them. The path meets the runway at AIM_M, which keeps the
+ * pilot in the PAPI beam (one white, one red) down to the flare, where it turns to two red.
  */
-export const TOUCHDOWN_M = 700 * FT;
-const FLOAT_M = 21;
+export const AIM_M = 600 * FT, TOUCHDOWN_M = 1000 * FT;
+/** A longer hold-off than the default flare, floating about 400 ft from the aim point. */
+const holdOff = (p: { finalKias: number; touchdownKias: number }) => ({
+  flareFt: 20, flareGain: 13 * ((p.finalKias + p.touchdownKias) / 113) ** 1.6, touchdownFpm: 45, flareAccel: (p.finalKias - p.touchdownKias) / 7.5,
+});
 /** Descent rate on a 3° path at a speed, to the nearest 50 fpm. */
 export const fpm3 = (kias: number) => Math.round((kias * 101.27 * Math.tan((PAPI_DEG * Math.PI) / 180)) / 50) * 50;
 
@@ -91,7 +93,7 @@ export function rotateAndLiftOff(sim: Sim, liftoffKias: number, accel: number, r
 /** Fly the final approach to touchdown, then roll out to taxi speed. */
 export function finalToStop(sim: Sim, rf: Rf, o: {
   aimAlong: number; pathDeg: number; tdKias: number; decel: number; idleAtAlong: number;
-  flareGain?: number; touchdownFpm?: number; flareFt?: number; flareRpm?: number;
+  flareGain?: number; touchdownFpm?: number; flareFt?: number; flareRpm?: number; flareAccel?: number;
   noseHigh?: boolean; flapsUpOnRollout?: boolean; endKias?: number;
   /** Last word on the controls each step, e.g. a crosswind correction. */
   during?: () => void;
@@ -108,7 +110,7 @@ export function finalToStop(sim: Sim, rf: Rf, o: {
     approachLaw(sim, o.aimAlong - along, o.pathDeg, o.flareFt ?? 15, o.flareGain, o.touchdownFpm);
     if (sim.agl <= (o.flareFt ?? 15) && !flaring) {
       flaring = true; sim.mark('flare');
-      sim.tgt.ias = o.tdKias; sim.tgt.accel = 4;
+      sim.tgt.ias = o.tdKias; sim.tgt.accel = o.flareAccel ?? 4;
     }
     if (flaring) s.elevBias = Math.min(o.noseHigh ? 0.7 : 0.5, s.elevBias + 0.25 * SIM_DT);
     o.during?.();
@@ -240,7 +242,7 @@ export function buildNormalLanding(ac: AircraftProfile, cert: Cert = 'private'):
   const sim = finalSim(ac, rf, dist, aim, dist * Math.tan(path * Math.PI / 180) / FT, p.finalKias, p.finalFlaps, p.abeamRpm, 0.45, path);
   sim.tgt.ias = p.finalKias;
   sim.for(0.5);
-  finalToStop(sim, rf, { aimAlong: aim - FLOAT_M - Math.max(0, p.finalKias - 65) * 1.2, pathDeg: path, tdKias: p.touchdownKias, decel: p.landingDecel, idleAtAlong: rf.threshold - 20 });
+  finalToStop(sim, rf, { ...holdOff(p), aimAlong: rf.threshold + AIM_M, pathDeg: path, tdKias: p.touchdownKias, decel: p.landingDecel, idleAtAlong: rf.threshold - 20 });
   const m = sim.marks;
   const mid = (m.idle - 0) * 0.55;
   const steps: Step[] = [
@@ -249,7 +251,8 @@ export function buildNormalLanding(ac: AircraftProfile, cert: Cert = 'private'):
       ...gearDownLine(ac),
       `On centerline, on a steady 3° glidepath, about ${fpm3(p.finalKias)} fpm down. The PAPI shows one white, one red.`,
       'Two white: you are high. Two red: you are low.',
-      'Aim a little before the 1,000 ft markers, about 650 ft down the runway. The aim point stays fixed in the windshield when the path is right.',
+      'Aim two centerline stripes before the 1,000 ft markers. That point stays fixed in the windshield when the path is right.',
+      'Plan to touch down on the 1,000 ft markers: the flare carries you there.',
     ] },
     { id: 'aim', title: 'Hold the aim point', start: mid, end: m.idle, detail: [
       'Pitch for airspeed, power for the path: aim point moving up means you are getting low — add a little power.',
@@ -262,7 +265,7 @@ export function buildNormalLanding(ac: AircraftProfile, cert: Cert = 'private'):
     ] },
     { id: 'flare', title: 'Round-out and flare', start: m.flare, end: m.touchdown + 0.5, detail: [
       'Begin the round-out about 10–15 ft above the runway.',
-      'Increase back pressure as the airplane settles, holding it just off the runway.',
+      'Increase back pressure as the airplane settles, holding it just off the runway while it floats to the 1,000 ft markers.',
       `Touch down on the main wheels first at about ${p.touchdownKias} KIAS, close to the stall.`,
     ] },
     { id: 'rollout', title: 'Rollout', start: m.touchdown + 0.5, end: 0, detail: [
@@ -279,7 +282,7 @@ export function buildNormalLanding(ac: AircraftProfile, cert: Cert = 'private'):
       tdTolerance(rf, aim, m.touchdown, st.tdNormal, `At or within ${st.tdNormal} ft beyond`),
     ],
     bugs: { altitudeFt: APT.elevFt + APT.tpaAglFt, heading: rf.hdg, ias: p.finalKias },
-    notes: ['Touchdown point: 700 ft past the threshold, just before the 1,000 ft markers, to match the PAPI (40 ft threshold crossing height).'],
+    notes: ['Aim point: two centerline stripes (about 400 ft) before the 1,000 ft markers, which also matches the PAPI. Touchdown point: the 1,000 ft markers.'],
   }, p.downwindRpm);
 }
 
@@ -330,7 +333,7 @@ export function buildCrosswindLanding(ac: AircraftProfile, cert: Cert = 'private
     s.hdg = rf.hdg + s.yaw;
   };
   finalToStop(sim, rf, {
-    aimAlong: aim - FLOAT_M - Math.max(0, p.finalKias - 65) * 1.2, pathDeg: path, tdKias: p.touchdownKias, decel: p.landingDecel,
+    ...holdOff(p), aimAlong: rf.threshold + AIM_M, pathDeg: path, tdKias: p.touchdownKias, decel: p.landingDecel,
     idleAtAlong: rf.threshold - 20, endKias: 14, during: correct,
   });
   const m = sim.marks;
@@ -347,6 +350,7 @@ export function buildCrosswindLanding(ac: AircraftProfile, cert: Cert = 'private
       'A slip adds drag: add a little power and hold airspeed with pitch.',
     ] },
     { id: 'hold', title: 'Hold the wing-low slip', start: m.set, end: m.idle, detail: [
+      'Aim two centerline stripes before the 1,000 ft markers, as in a normal landing.',
       'Aileron controls drift; rudder keeps the nose straight.',
       'Drifting left (downwind): more right wing down. Drifting right: less.',
       `About ${BANK}° of bank is shown. Use whatever stops the drift, and adjust it as the wind changes.`,
@@ -358,7 +362,7 @@ export function buildCrosswindLanding(ac: AircraftProfile, cert: Cert = 'private
       'Keep the right wing down. Do not level the wings.',
     ] },
     { id: 'flare', title: 'Flare — add aileron and rudder', start: m.flare, end: m.touchdown, detail: [
-      'Hold the slip through the round-out and flare.',
+      'Hold the slip through the round-out and flare, floating from the aim point to the 1,000 ft markers.',
       'The controls lose effect as you slow, so add aileron and rudder to hold the same picture.',
     ] },
     { id: 'touchdown', title: 'Upwind main wheel first', start: m.touchdown, end: m.touchdown + 3, detail: [
