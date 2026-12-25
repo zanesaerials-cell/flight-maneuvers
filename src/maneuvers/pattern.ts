@@ -42,7 +42,7 @@ export function buildPattern(ac: AircraftProfile, cert: Cert = 'private', apt: A
   const lateral = (q: V2) => dot(q, side);
   const threshold = -L / 2;                      // along-coordinate of the landing threshold
   const departEnd = L / 2;
-  const tdAlong = threshold + TOUCHDOWN_M + 60 * FT;         // touchdown point
+  const tdAlong = threshold + TOUCHDOWN_M + 90 * FT;         // touchdown point
   const aimAlong = threshold + TOUCHDOWN_M;        // ACS "specified point"
 
   // ---------- Live state ----------

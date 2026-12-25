@@ -22,9 +22,9 @@ export const PAPI_DEG = 3;
  * pilot in the PAPI beam (one white, one red) down to the flare, where it turns to two red.
  */
 export const AIM_M = 600 * FT, TOUCHDOWN_M = 1000 * FT;
-/** A longer hold-off than the default flare, floating about 400 ft from the aim point. */
+/** A longer hold-off than the default flare, floating about 430 ft from the aim point. */
 const holdOff = (p: { finalKias: number; touchdownKias: number }) => ({
-  flareFt: 20, flareGain: 13 * ((p.finalKias + p.touchdownKias) / 113) ** 1.6, touchdownFpm: 45, flareAccel: (p.finalKias - p.touchdownKias) / 7.5,
+  flareFt: 20, flareGain: 12 * ((p.finalKias + p.touchdownKias) / 113) ** 1.6, touchdownFpm: 45, flareAccel: (p.finalKias - p.touchdownKias) / 7.5,
 });
 /** Descent rate on a 3° path at a speed, to the nearest 50 fpm. */
 export const fpm3 = (kias: number) => Math.round((kias * 101.27 * Math.tan((PAPI_DEG * Math.PI) / 180)) / 50) * 50;
