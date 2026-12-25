@@ -9,7 +9,7 @@ export const PM = {
   stab: { le: 3.8, chord: 0.72, span: 1.45, y: 0.12, pivotAt: 0.25 },
   // Swept fin; rudder aft of the hinge line.
   fin: { rootLe: 3.12, rootChord: 1.22, rootY: 0.22, tipLe: 3.92, tipChord: 0.55, tipY: 1.31, hingeAt: 0.68 },
-  spinner: { tipZ: -2.23, baseZ: -1.96, r: 0.165, y: -0.06 },
+  spinner: { tipZ: -2.3, baseZ: -1.95, r: 0.185, y: -0.06 },
   propRadius: 0.875,
   wheels: { mainX: 0.944, mainZ: 0.178, mainR: 0.185, noseZ: -1.462, noseR: 0.175, groundY: -1.18 },
 };

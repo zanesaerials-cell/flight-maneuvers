@@ -5,7 +5,7 @@ import { PM, pmentorRig, ySpan } from '../data/pmentorShape';
  * Tecnam P-Mentor, built in code for this app (an original model, not derived from
  * any third-party mesh). Published dimensions: length 6.74 m, span 9.00 m,
  * height 2.50 m, wing area 11.9 m² (128 sq ft), cabin width 1.19 m, two-blade MT
- * constant-speed propeller. Plain white.
+ * constant-speed propeller. Canopy, gear and cowling details follow photos of N92CF.
  *
  * Model frame (same as every model in the app): nose −Z, right wing +X, up +Y,
  * metres, origin at the CG. Movable parts are separate named objects so the app
@@ -23,7 +23,7 @@ function materials() {
     tire: new THREE.MeshStandardMaterial({ name: 'tire', color: '#151617', roughness: 0.95 }),
     prop: new THREE.MeshStandardMaterial({ name: 'prop', color: '#eceeec', roughness: 0.45, side: THREE.DoubleSide }),
     tipPaint: new THREE.MeshStandardMaterial({ name: 'tips', color: '#c8283a', roughness: 0.5, side: THREE.DoubleSide }),
-    glass: new THREE.MeshStandardMaterial({ name: 'glass', color: '#4a6274', roughness: 0.08, metalness: 0.3, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }),
+    glass: new THREE.MeshStandardMaterial({ name: 'glass', color: '#5d7380', roughness: 0.06, metalness: 0.35, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }),
   };
 }
 
@@ -140,6 +140,131 @@ function loft(secs: Section[], rings: number, seg: number, mat: THREE.Material, 
   return m;
 }
 
+// ── Cabin and canopy ─────────────────────────────────────────────────────────
+/**
+ * The canopy is one shell that grows out of the fuselage: its lower edge follows a sill
+ * curve cut into the fuselage, so the front and rear edges sweep round by themselves.
+ * A drawn mask splits it into black frame, white fairing and clear glass.
+ */
+const CAN = { z0: -1.06, z1: 1.52 };
+function canopyAt(fus: Section[], z: number) {
+  const f = sectionAt(fus, z), at = (pts: [number, number][]) => pchip(pts.map((p) => p[0]), pts.map((p) => p[1]), z);
+  const drop = at([[CAN.z0, 0], [-0.9, 0.012], [-0.65, 0.07], [-0.3, 0.145], [0.1, 0.17], [0.5, 0.2], [0.85, 0.28], [1.15, 0.24], [1.38, 0.1], [CAN.z1, 0]]);
+  const top = at([[CAN.z0, f.top + 0.002], [-1.0, 0.252], [-0.9, 0.305], [-0.68, 0.46], [-0.4, 0.595], [-0.05, 0.69], [0.3, 0.715], [0.65, 0.69], [1.0, 0.62], [1.3, 0.52], [CAN.z1, f.top + 0.002]]);
+  const sill = f.top - drop, mid = (f.top + f.bot) / 2, hh = (f.top - f.bot) / 2, n = f.n ?? 2.4;
+  const w = f.w * Math.max(0, 1 - Math.abs(Math.min(1, (sill - mid) / hh)) ** n) ** (1 / n);
+  return { sill, top: Math.max(top, f.top + 0.002), w: w + 0.008 };
+}
+
+function canopyShell(fus: Section[], inset: number) {
+  const R = 110, S = 64, pos: number[] = [], uv: number[] = [], idx: number[] = [], arc: number[] = [];
+  for (let r = 0; r <= R; r++) {
+    const z = CAN.z0 + ((CAN.z1 - CAN.z0) * r) / R, c = canopyAt(fus, z), e = 2 / 2.25;
+    let len = 0, px = 0, py = 0;
+    for (let j = 0; j <= S; j++) {
+      const th = (j / S) * Math.PI, cs = Math.cos(th), sn = Math.max(0, Math.sin(th));
+      const x = (c.w - inset) * Math.sign(cs) * Math.abs(cs) ** e, y = c.sill + (c.top - inset - c.sill) * sn ** e;
+      if (j && j <= S / 2) len += Math.hypot(x - px, y - py);
+      px = x; py = y;
+      pos.push(x, y, z); uv.push(r / R, j / S);
+      if (r && j) { const a = (r - 1) * (S + 1) + j - 1; idx.push(a, a + 1, a + S + 1, a + 1, a + S + 2, a + S + 1); }
+    }
+    arc.push(len);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals();
+  return { g, arc };
+}
+
+/** Black frame and white fairing, transparent where the glass is. x runs along the canopy, y from sill over the top to sill. */
+function canopyMask(arc: number[]) {
+  const W = 1024, H = 512, c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d')!, im = g.createImageData(W, H);
+  // Signed distance to a rounded box, metres; negative inside.
+  const box = (z: number, s: number, za: number, zb: number, sa: number, sb: number, r: number) => {
+    const dx = Math.max(za + r - z, z - zb + r), dy = Math.max(sa + r - s, s - sb + r);
+    return Math.min(Math.max(dx, dy), 0) + Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) - r;
+  };
+  const soft = (d: number) => Math.min(1, Math.max(0, 0.5 - d / 0.006));
+  for (let x = 0; x < W; x++) {
+    const z = CAN.z0 + ((CAN.z1 - CAN.z0) * (x + 0.5)) / W, k = ((x + 0.5) / W) * (arc.length - 1), i = Math.min(arc.length - 2, Math.floor(k));
+    const half = arc[i] + (arc[i + 1] - arc[i]) * (k - i);
+    for (let y = 0; y < H; y++) {
+      const v = (y + 0.5) / H, s = Math.min(v, 1 - v) * 2 * half;            // metres up from the sill
+      const fromTop = half - s;
+      const shield = box(z, s, -2, -0.02, 0.07, 9, 0.2);                       // windshield, one piece over the top
+      const side = Math.max(box(z, s, 0.06, 1.04, 0.075, 9, 0.24), 0.2 - fromTop);   // sliding canopy, black roof strip left between the sides
+      const glass = Math.max(soft(shield), soft(side));
+      const black = soft(Math.min(z - 0.07, box(z, s, -0.2, 1.1, 0.03, 9, 0.3)));
+      const col = 26 + (240 - 26) * (1 - black), o = (y * W + x) * 4;
+      im.data[o] = im.data[o + 1] = im.data[o + 2] = col; im.data[o + 3] = 255 * (1 - glass);
+    }
+  }
+  g.putImageData(im, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+
+function buildCabin(root: THREE.Group, fus: Section[], mat: ReturnType<typeof materials>) {
+  // Open the fuselage above the sill, pulling the edge of the cut onto the sill curve so it is clean.
+  const cut = (m: THREE.Mesh) => {
+    const p = m.geometry.attributes.position, idx = m.geometry.index!, keep: number[] = [];
+    const above = Array.from({ length: p.count }, (_, i) => {
+      const z = p.getZ(i);
+      return z > CAN.z0 && z < CAN.z1 && p.getY(i) >= canopyAt(fus, z).sill;
+    });
+    for (let i = 0; i < idx.count; i += 3) {
+      const t = [idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)];
+      if (!t.every((k) => above[k])) keep.push(...t);
+    }
+    above.forEach((a, i) => { if (a) { const c = canopyAt(fus, p.getZ(i)); p.setXYZ(i, Math.sign(p.getX(i)) * Math.min(Math.abs(p.getX(i)), c.w - 0.008), Math.min(p.getY(i), c.sill), p.getZ(i)); } });
+    // Vertices of cut triangles that were nearer the middle slide out to the sill's edge.
+    const edge = new Set(keep.filter((k) => above[k]));
+    edge.forEach((k) => { const c = canopyAt(fus, p.getZ(k)); if (Math.abs(p.getX(k)) > 1e-4) p.setX(k, Math.sign(p.getX(k)) * (c.w - 0.008)); });
+    m.geometry.setIndex(keep);
+    return m;
+  };
+  root.add(cut(loft(fus, 220, 120, mat.white, 'fuselage')));
+  const liner = new THREE.MeshStandardMaterial({ name: 'interior', color: '#3a3f45', roughness: 0.9, side: THREE.DoubleSide });
+  root.add(cut(loft(fus.map((s) => ({ ...s, w: s.w * 0.965, top: s.top - 0.012, bot: s.bot + 0.02 })), 220, 120, liner, 'liner')));
+
+  // Cabin: coaming and panel with two displays, seats with headrests, centre console, rear shelf.
+  const seatMat = new THREE.MeshStandardMaterial({ name: 'seat', color: '#a79f8f', roughness: 0.9 });
+  const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, rx = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.x = rx; root.add(o); return o; };
+  // Coaming: follows the inside of the windshield base and rises gently to the panel.
+  {
+    const pos: number[] = [], idx: number[] = [], N = 14, M = 12;
+    for (let i = 0; i <= N; i++) for (let k = 0; k <= M; k++) {
+      const z = -1.0 + (0.52 * i) / N, c = canopyAt(fus, z), u = (k / M) * 2 - 1;
+      pos.push(u * Math.max(0, c.w - 0.02), Math.min(c.top - 0.015, c.sill + 0.005 + (0.02 + 0.09 * (i / N)) * (1 - u * u)), z);
+      if (i && k) { const a = (i - 1) * (M + 1) + k - 1; idx.push(a, a + M + 1, a + 1, a + 1, a + M + 1, a + M + 2); }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+    root.add(new THREE.Mesh(g, liner));
+  }
+  add(new THREE.BoxGeometry(0.92, 0.24, 0.03), mat.dark, 0, 0.1, -0.5, -0.12);
+  const screen = new THREE.MeshStandardMaterial({ name: 'screen', color: '#23507a', emissive: '#173a5c', roughness: 0.3 });
+  for (const x of [-0.22, 0.22]) add(new THREE.BoxGeometry(0.26, 0.15, 0.01), screen, x, 0.13, -0.48, -0.12);
+  for (const x of [-0.27, 0.27]) {
+    const cushion = new THREE.SphereGeometry(1, 18, 12); cushion.scale(0.215, 0.07, 0.25); add(cushion, seatMat, x, -0.14, 0.12, 0.08);
+    const back = new THREE.SphereGeometry(1, 20, 14); back.scale(0.215, 0.33, 0.065); add(back, seatMat, x, 0.12, 0.42, 0.2);
+    const head = new THREE.SphereGeometry(1, 16, 12); head.scale(0.12, 0.09, 0.045); add(head, seatMat, x, 0.46, 0.5, 0.15);
+  }
+  add(new THREE.BoxGeometry(1.12, 0.02, 1.25), liner, 0, -0.24, 0.12);      // floor, over the wing roots
+  add(new THREE.BoxGeometry(0.1, 0.12, 0.7), mat.dark, 0, -0.12, -0.1);
+  add(new THREE.BoxGeometry(0.9, 0.03, 0.55), liner, 0, 0.12, 0.85);
+
+  const inner = canopyShell(fus, 0.006), outer = canopyShell(fus, 0);
+  const glass = new THREE.Mesh(inner.g, mat.glass); glass.name = 'canopy'; glass.renderOrder = 6;
+  const frame = new THREE.Mesh(outer.g, new THREE.MeshStandardMaterial({ name: 'canopyFrame', map: canopyMask(outer.arc), alphaTest: 0.5, roughness: 0.35, metalness: 0.05, side: THREE.DoubleSide }));
+  frame.name = 'canopyFrame';
+  root.add(frame, glass);
+}
+
 // ── The airplane ─────────────────────────────────────────────────────────────
 export function buildPMentor(): THREE.Group {
   const mat = materials();
@@ -162,39 +287,33 @@ export function buildPMentor(): THREE.Group {
     { z: 3.9, w: 0.09, top: 0.27, bot: 0.03, n: 2.2 },
     { z: 4.42, w: 0.03, top: 0.24, bot: 0.12, n: 2 },
   ];
-  root.add(loft(fuselage, 90, 48, mat.white, 'fuselage'));
+  buildCabin(root, fuselage, mat);
 
-  // Bubble canopy from the windshield base to the turtle deck.
-  const canopy: Section[] = [
-    { z: -0.95, w: 0.5, top: 0.25, bot: 0.24, n: 2.2 },
-    { z: -0.6, w: 0.58, top: 0.5, bot: 0.27, n: 2.3 },
-    { z: -0.1, w: 0.61, top: 0.63, bot: 0.28, n: 2.4 },
-    { z: 0.45, w: 0.59, top: 0.62, bot: 0.3, n: 2.4 },
-    { z: 1.0, w: 0.51, top: 0.51, bot: 0.49, n: 2.4 },
-  ];
-  root.add(loft(canopy, 40, 32, mat.glass, 'canopy', true));
-  // Canopy frame bow and the cabin seen through it.
-  const bow = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.018, 6, 40, Math.PI), mat.grey);
-  bow.position.set(0, 0.28, 0.42); bow.scale.set(1, 0.57, 1); root.add(bow);
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.02, 1.8), mat.dark); floor.position.set(0, 0.27, 0.0); root.add(floor);
-  const panel = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.1, 0.16), mat.dark); panel.position.set(0, 0.32, -0.68); root.add(panel);
-  for (const x of [-0.27, 0.27]) {
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.3, 0.07), mat.dark);
-    seat.position.set(x, 0.43, 0.38); seat.rotation.x = -0.2; root.add(seat);
+  // Cowling details: cheek inlets either side of the spinner, two lower intakes, landing light.
+  for (const s of [1, -1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), mat.dark);
+    eye.scale.set(0.06, 0.032, 0.06); eye.position.set(s * 0.215, 0.0, -1.915); eye.rotation.y = -s * 0.75; root.add(eye);
+    const inlet = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), mat.dark);
+    inlet.scale.set(0.085, 0.036, 0.06); inlet.position.set(s * 0.15, -0.215, -1.9); inlet.rotation.set(0.35, -s * 0.55, 0); root.add(inlet);
   }
+  const chin = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 10), mat.dark);
+  chin.scale.set(0.12, 0.026, 0.05); chin.position.set(0, -0.285, -1.845); chin.rotation.x = 0.6; root.add(chin);
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.045, 16, 10), new THREE.MeshStandardMaterial({ name: 'lamp', color: '#f4f4ec', roughness: 0.2, metalness: 0.3 }));
+  lamp.position.set(0, -0.35, -1.755); root.add(lamp);
 
   // Spinner and two-blade propeller.
   const sp = PM.spinner;
-  // Rounded spinner: half an ellipsoid pointing forward.
-  const spinner = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), mat.white);
-  spinner.rotation.x = -Math.PI / 2;                 // dome (+Y) now points forward (−Z)
-  spinner.scale.set(sp.r, sp.baseZ - sp.tipZ, sp.r);
+  // Pointed ogive spinner, turned from its profile.
+  const spinner = new THREE.Mesh(new THREE.LatheGeometry(Array.from({ length: 19 }, (_, i) => {
+    const t = i / 18; return new THREE.Vector2(sp.r * (1 - t ** 1.75), t * (sp.baseZ - sp.tipZ));
+  }), 32), mat.white);
+  spinner.rotation.x = -Math.PI / 2;                 // axis (+Y) now points forward (−Z)
   spinner.position.set(0, sp.y, sp.baseZ);
   const prop = new THREE.Group(); prop.name = 'prop';
   const hub = pmentorRig().propHub;
   for (const s of [1, -1]) {
-    const blade = extrude(naca(0, 0, 0.12, 10), [0.13, 0.5, 0.82, 1].map((r) => {
-      const chord = 0.11 - 0.05 * r ** 2 + (r < 0.2 ? 0.02 : 0);
+    const blade = extrude(naca(0, 0, 0.12, 10), [0.13, 0.3, 0.5, 0.7, 0.86, 1].map((r) => {
+      const chord = r < 0.2 ? 0.075 : 0.155 - 0.075 * r ** 3;
       const twist = (35 - 22 * r) * Math.PI / 180;
       return (u: number, v: number) => {
         // Chord in the plane of rotation, turned by the blade angle; thickness perpendicular to it.
@@ -204,8 +323,11 @@ export function buildPMentor(): THREE.Group {
       };
     }), mat.prop, 'blade');
     prop.add(blade);
-    const tip = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.09, 0.012), mat.tipPaint);
-    tip.position.set(0, s * PM.propRadius * 0.95, 0); prop.add(tip);
+    // Red tip with a thin second stripe.
+    for (const [r, h] of [[0.955, 0.075], [0.875, 0.018]]) {
+      const tip = new THREE.Mesh(new THREE.BoxGeometry(0.108, h, 0.018), mat.tipPaint);
+      tip.position.set(s * 0.02, s * PM.propRadius * r, 0.008); tip.rotation.y = -s * 0.24; prop.add(tip);
+    }
   }
   prop.position.set(...hub);
   root.add(prop, spinner);
@@ -247,16 +369,14 @@ export function buildPMentor(): THREE.Group {
   const finCap = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 6), mat.white);
   finCap.scale.set(0.035, 0.05, f.tipChord * 0.98); finCap.position.set(0, f.tipY, f.tipLe + f.tipChord * 0.5); root.add(finCap);
 
-  // Fixed tricycle gear with wheel fairings.
+  // Fixed tricycle gear, no wheel fairings (as the school flies it).
   const wh = PM.wheels;
   const wheel = (x: number, z: number, r: number) => {
     const g = new THREE.Group();
-    const tire = new THREE.Mesh(new THREE.TorusGeometry(r - 0.055, 0.055, 10, 24), mat.tire);
-    tire.rotation.y = Math.PI / 2; g.add(tire);
+    const tire = new THREE.Mesh(new THREE.TorusGeometry(r - 0.062, 0.062, 12, 28), mat.tire);
+    tire.rotation.y = Math.PI / 2; tire.scale.z = 1.15; g.add(tire);
     const hubM = new THREE.Mesh(new THREE.CylinderGeometry(r - 0.06, r - 0.06, 0.09, 16), mat.grey);
     hubM.rotation.z = Math.PI / 2; g.add(hubM);
-    const pant = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), mat.white);
-    pant.scale.set(0.11, r * 0.85, r * 2.6); pant.position.set(0, 0.045, 0.04); g.add(pant);
     g.position.set(x, wh.groundY + r, z);
     return g;
   };
@@ -270,8 +390,16 @@ export function buildPMentor(): THREE.Group {
     root.add(leg);
   }
   root.add(wheel(0, wh.noseZ, wh.noseR));
-  const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.62, 10), mat.grey);
-  strut.position.set(0, -0.72, wh.noseZ + 0.02); root.add(strut);
+  // Nose leg: tapered white fairing raked forward, with a fork down to the axle.
+  const between = (a: THREE.Vector3, b: THREE.Vector3, geo: THREE.BufferGeometry, m: THREE.Material) => {
+    const o = new THREE.Mesh(geo, m); o.position.copy(a).add(b).multiplyScalar(0.5);
+    o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), a.clone().sub(b).normalize()); root.add(o);
+  };
+  const axle = new THREE.Vector3(0, wh.groundY + wh.noseR, wh.noseZ), knee = new THREE.Vector3(0, axle.y + wh.noseR + 0.06, wh.noseZ - 0.09), legTop = new THREE.Vector3(0, -0.4, wh.noseZ + 0.12);
+  const fairing = new THREE.CylinderGeometry(0.085, 0.055, legTop.distanceTo(knee), 16); fairing.scale(0.62, 1, 1.25);
+  between(legTop, knee, fairing, mat.white);
+  const kneeCap = new THREE.Mesh(new THREE.SphereGeometry(0.066, 14, 10), mat.white); kneeCap.position.copy(knee); root.add(kneeCap);
+  for (const s of [-1, 1]) between(knee.clone().setX(s * 0.05), axle.clone().setX(s * 0.085), new THREE.BoxGeometry(0.02, knee.distanceTo(axle), 0.045), mat.white);
 
   root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = false; o.receiveShadow = false; } });
   return root;
