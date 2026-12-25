@@ -56,6 +56,8 @@ export class Sim {
   ground: boolean[] = [];
   marks: Record<string, number> = {};
   rollTime = 2.5;
+  /** Direct crosswind (kt) the script is correcting for; it only slows progress along the track. */
+  xwindKt = 0;
   /** 1 = gear down. Fixed-gear airplanes ignore changes. */
   gearTarget = 1;
 
@@ -115,7 +117,8 @@ export class Sim {
     if (!s.onGround && !s.noTurn && Math.abs(s.bank) > 0.01) {
       s.hdg += (G * Math.tan(s.bank * D2R) / tasMs) * R2D * SIM_DT;
     }
-    const gs = tasMs * Math.cos(Math.atan2((s.vs * FT) / 60, tasMs));
+    const air = tasMs * Math.cos(Math.atan2((s.vs * FT) / 60, tasMs));
+    const gs = this.xwindKt ? Math.sqrt(Math.max(0, air ** 2 - (this.xwindKt * KT) ** 2)) : air;
     const track = s.hdg - s.yaw;
     s.e += Math.sin(track * D2R) * gs * SIM_DT;
     s.n += Math.cos(track * D2R) * gs * SIM_DT;

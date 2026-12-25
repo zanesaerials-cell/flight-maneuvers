@@ -14,6 +14,7 @@ Items once marked **check** were technique choices that vary between schools; al
 |---|---|---|
 | Normal takeoff | Flaps 0°, rotate 55, liftoff ~58, Vy 74, ~700 fpm | ✅ CFI: flaps 0° (changed from 10° on 16 Nov) |
 | Normal landing | Flaps 30°, 65 KIAS, ~1,500 RPM, 3.5° path, aim at 1,000 ft markers, touchdown ~48 | ✅ CFI: 65 on the glidepath |
+| Crosswind landing (wing-low) | Wind 314° at 10 kt (direct, from the right). Crab ~9° on final, transition to the slip at ~350 ft AGL, ~5° right wing low, flaps 20° at 65 KIAS, right main first, aileron to full on rollout | **check:** new 25 Dec. Flaps, transition height and bank |
 | Soft-field takeoff | Flaps 10°, rolling start, liftoff ~45, ground effect to Vx 62, Vy 74, flaps up at 300 ft AGL | ✅ CFI: flaps up at 300 ft AGL |
 | Soft-field landing | Flaps 30°, 61 KIAS, ~1,300 RPM in flare, touchdown ~42, nose held off, no braking | ✅ |
 | Short-field takeoff | Flaps 10°, full power on brakes, rotate ~51, 56 KIAS to 50 ft, flaps up after 60, Vy 74 | ✅ |

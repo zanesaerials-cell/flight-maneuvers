@@ -1,12 +1,12 @@
 import { fl, flapUpOne, pwFrac, pwT, type AircraftProfile, type Cert } from '../data/aircraft';
 import { std } from './standards';
 import { KCXW } from '../data/airports';
-import { FT, lerp, levelPitch, smoothstep, wrap360 } from '../engine/kinematics';
+import { FT, R2D, angDiff, lerp, levelPitch, smoothstep, tasFromIas, wrap360 } from '../engine/kinematics';
 import { SIM_DT, Sim, approachLaw, runwayFrame } from '../engine/sim';
-import type { Frame, ManeuverRun, SceneLabel, Step, Tolerance } from '../engine/types';
+import type { Frame, ManeuverRun, SceneLabel, SceneMarker, Step, Tolerance } from '../engine/types';
 
 /*
- * Takeoff and landing variants, all flown on runway 22 at Conway (KCXW), calm wind.
+ * Takeoff and landing variants, all flown on runway 22 at Conway (KCXW). Calm wind except the crosswind landing.
  * Each one isolates its phase: takeoffs end established in the climb, landings
  * start on a stabilized final.
  */
@@ -80,6 +80,8 @@ export function finalToStop(sim: Sim, rf: Rf, o: {
   aimAlong: number; pathDeg: number; tdKias: number; decel: number; idleAtAlong: number;
   flareGain?: number; touchdownFpm?: number; flareFt?: number; flareRpm?: number;
   noseHigh?: boolean; flapsUpOnRollout?: boolean; endKias?: number;
+  /** Last word on the controls each step, e.g. a crosswind correction. */
+  during?: () => void;
 }) {
   const s = sim.s;
   let flaring = false;
@@ -96,6 +98,7 @@ export function finalToStop(sim: Sim, rf: Rf, o: {
       sim.tgt.ias = o.tdKias; sim.tgt.accel = 4;
     }
     if (flaring) s.elevBias = Math.min(o.noseHigh ? 0.7 : 0.5, s.elevBias + 0.25 * SIM_DT);
+    o.during?.();
   }, 400);
   s.alt = APT.elevFt; s.vs = 0; s.onGround = true;
   sim.mark('touchdown');
@@ -108,6 +111,7 @@ export function finalToStop(sim: Sim, rf: Rf, o: {
     s.pitch = holdUntil ? tdPitch : lerp(s.pitch ?? tdPitch, 0.5, 0.04);
     s.elevBias = o.noseHigh ? 0.8 : Math.max(0.2, s.elevBias - 0.1 * SIM_DT);
     s.rudderBias = Math.max(0, s.rudderBias - 0.2 * SIM_DT);
+    o.during?.();
     sim.tick(-o.decel * smoothstep(0, 1.5, s.t - t0));
   }
   for (let i = 0; i < 30; i++) sim.tick(-0.8);
@@ -121,6 +125,7 @@ export function climbTo(sim: Sim, aglFt: number, fpm: number, during?: () => voi
 export function run(base: {
   id: string; title: string; acsCode: string; acsTask: string; objective: string;
   sim: Sim; rf: Rf; steps: Step[]; tolerances: Tolerance[]; bugs: ManeuverRun['bugs']; notes: string[]; labels?: SceneLabel[];
+  wind?: { fromDeg: number; kt: number }; markers?: SceneMarker[];
 }, cruiseRpm: number): ManeuverRun {
   const frames: Frame[] = base.sim.build(cruiseRpm);
   const duration = frames[frames.length - 1].t;
@@ -134,11 +139,11 @@ export function run(base: {
     scene: {
       groundElevFt: APT.elevFt, roads: [],
       runways: [base.rf.scene],
-      labels: base.labels,
+      labels: base.labels, markers: base.markers, wind: base.wind,
       frameRadius: radius, frameCenter: [cx, cn],
     },
     bugs: base.bugs,
-    notes: ['Calm wind, runway 22 at Conway (KCXW), field elevation 276 ft.', ...base.notes],
+    notes: [`${base.wind ? `Wind ${fmtH(base.wind.fromDeg)}° at ${base.wind.kt} kt` : 'Calm wind'}, runway 22 at Conway (KCXW), field elevation 276 ft.`, ...base.notes],
   };
 }
 
@@ -260,6 +265,116 @@ export function buildNormalLanding(ac: AircraftProfile, cert: Cert = 'private'):
     ],
     bugs: { altitudeFt: APT.elevFt + APT.tpaAglFt, heading: rf.hdg, ias: p.finalKias },
     notes: ['Aim point: the 1,000 ft aiming-point markers.'],
+  }, p.downwindRpm);
+}
+
+// ─────────────────────────────────────────────────────────────── Crosswind landing, wing-low (sideslip)
+export function buildCrosswindLanding(ac: AircraftProfile, cert: Cert = 'private'): ManeuverRun {
+  const st = std(cert);
+  const { p, q } = needs(ac);
+  const rf = runwayFrame(APT, END);
+  const aim = rf.threshold + 1000 * FT;
+  const path = 3.5, dist = 2300;
+  const XW = 10, BANK = 5;                         // direct crosswind from the right, kt; wing-low bank shown, deg
+  const windFrom = wrap360(rf.hdg + 90);
+  // The C172S guide avoids slips with more than 20° of flaps, so it lands with 20° here.
+  const flaps = ac.id === 'c172s' ? q.balkedFlaps : p.finalFlaps;
+  const sim = finalSim(ac, rf, dist, aim, dist * Math.tan(path * Math.PI / 180) / FT, p.finalKias, flaps, p.abeamRpm, 0.45);
+  const s = sim.s;
+  sim.xwindKt = XW;
+  s.noTurn = true;
+  const crabAt = () => Math.asin(Math.min(1, XW / tasFromIas(s.ias, s.alt))) * R2D;
+  const crab0 = crabAt();
+  s.yaw = crab0; s.hdg = rf.hdg + crab0;
+  sim.raw[0].heading = wrap360(s.hdg);
+  const crabSec = 12, slipSec = 5;
+  let tdT = 0, ail = 0, rud = 0;   // aileron and rudder held at touchdown
+  const correct = () => {
+    if (!s.onGround) {
+      // Crab first, then trade the crab for a lowered upwind wing and opposite rudder.
+      const u = smoothstep(crabSec, crabSec + slipSec, s.t);
+      if (s.t >= crabSec && !sim.marks.slip) { sim.mark('slip'); sim.power(p.abeamRpm + 0.03 * (ac.rpm.max - ac.rpm.idle)); }
+      if (s.t >= crabSec + slipSec && !sim.marks.set) sim.mark('set');
+      // Controls lose authority as the airplane slows, so the inputs grow in the flare.
+      const slow = smoothstep(p.finalKias, p.touchdownKias, s.ias);
+      s.yaw = crabAt() * (1 - u);
+      s.bank = BANK * u;
+      s.aileronBias = lerp(0.2, 0.38, slow) * u;
+      s.rudderBias = -lerp(0.28, 0.5, slow) * u;
+      s.slip = 0.4 * u;
+      ail = s.aileronBias; rud = s.rudderBias;
+    } else {
+      if (!tdT) tdT = s.t;
+      // Upwind main first; the other main settles, then the nosewheel. Aileron goes to full as speed drops.
+      s.yaw = 0;
+      s.bank = BANK * (1 - smoothstep(0.3, 1.5, s.t - tdT));
+      s.slip = 0.4 * (1 - smoothstep(0, 1.5, s.t - tdT));
+      s.aileronBias = lerp(ail, 1, smoothstep(p.touchdownKias, 22, s.ias));
+      s.rudderBias = lerp(rud, -0.12, smoothstep(0, 4, s.t - tdT));
+    }
+    s.hdg = rf.hdg + s.yaw;
+  };
+  finalToStop(sim, rf, {
+    aimAlong: aim - Math.max(0, p.finalKias - 65) * 2.2, pathDeg: path, tdKias: p.touchdownKias, decel: p.landingDecel,
+    idleAtAlong: rf.threshold - 20, endKias: 14, during: correct,
+  });
+  const m = sim.marks;
+  const sock = rf.at(aim + 60, 45), toward = wrap360(windFrom + 180);
+  const steps: Step[] = [
+    { id: 'crab', title: 'Final — crab to stop the drift', start: 0, end: m.slip, detail: [
+      `Wind ${fmtH(windFrom)}° at ${XW} kt: a direct crosswind from the right. Know the maximum demonstrated crosswind in your POH/AFM and your own limit.`,
+      `Flaps ${fl(ac, flaps)}, ${p.finalKias} KIAS, trimmed. In a strong or gusty crosswind, use less flap as the POH allows.`,
+      ...gearDownLine(ac),
+      `Point the nose into the wind, about ${Math.round(crab0)}° right here, wings level and coordinated. The track stays on the extended centerline.`,
+    ] },
+    { id: 'transition', title: 'Lower the upwind wing, opposite rudder', start: m.slip, end: m.set, detail: [
+      'Left rudder to line the nose up with the centerline.',
+      'At the same time, right aileron to lower the right (upwind) wing and stop the drift.',
+      'A slip adds drag: add a little power and hold airspeed with pitch.',
+    ] },
+    { id: 'hold', title: 'Hold the wing-low slip', start: m.set, end: m.idle, detail: [
+      'Aileron controls drift; rudder keeps the nose straight.',
+      'Drifting left (downwind): more right wing down. Drifting right: less.',
+      `About ${BANK}° of bank is shown. Use whatever stops the drift, and adjust it as the wind changes.`,
+      'The ball sits toward the low wing. That is expected in a slip.',
+      'If full rudder will not keep the nose straight, the crosswind is too strong: go around.',
+    ] },
+    { id: 'threshold', title: 'Power idle, keep the slip in', start: m.idle, end: m.flare, detail: [
+      'Close the throttle smoothly and shift your eyes toward the far end of the runway.',
+      'Keep the right wing down. Do not level the wings.',
+    ] },
+    { id: 'flare', title: 'Flare — add aileron and rudder', start: m.flare, end: m.touchdown, detail: [
+      'Hold the slip through the round-out and flare.',
+      'The controls lose effect as you slow, so add aileron and rudder to hold the same picture.',
+    ] },
+    { id: 'touchdown', title: 'Upwind main wheel first', start: m.touchdown, end: m.touchdown + 3, detail: [
+      `Touch down on the right main at about ${p.touchdownKias} KIAS, nose straight, no sideways drift.`,
+      'The left main settles next, then the nosewheel.',
+    ] },
+    { id: 'rollout', title: 'Rollout — full aileron into the wind', start: m.touchdown + 3, end: 0, detail: [
+      'Keep feeding in right aileron as you slow, until it is full.',
+      'Steer with rudder. The airplane wants to weathervane right, into the wind.',
+      'Hold the correction until taxi speed, then use crosswind taxi inputs. The landing is not over until you stop.',
+    ] },
+  ];
+  return run({
+    id: 'crosswind-landing', title: 'Crosswind Landing', acsCode: 'PA.IV.B', acsTask: 'Area IV, Task B',
+    objective: 'Wing-low method: land in a direct crosswind with the upwind wing low and opposite rudder: no drift, nose aligned with the centerline, upwind main wheel first.',
+    sim, rf, steps,
+    tolerances: [
+      { id: 'app', label: 'Approach speed', unit: 'kt', standard: st.approach.label, value: (f) => f.ias, target: p.finalKias, minus: st.approach.minus, plus: st.approach.plus, windows: [[0, m.flare]] },
+      { id: 'drift', label: 'Drift from centerline', unit: 'ft', standard: 'On centerline, no drift', value: (f) => rf.lateral({ e: f.east, n: f.north }) / FT, target: 0, minus: 10, plus: 10, windows: [[0, m.touchdown + 8]] },
+      { id: 'align', label: 'Nose vs centerline', unit: '°', standard: 'Aligned with the runway', value: (f) => angDiff(rf.hdg, f.heading), target: 0, minus: 3, plus: 3, windows: [[m.set, m.touchdown + 8]] },
+      tdTolerance(rf, aim, m.touchdown, st.tdNormal, `At or within ${st.tdNormal} ft beyond`),
+    ],
+    bugs: { altitudeFt: APT.elevFt + APT.tpaAglFt, heading: rf.hdg, ias: p.finalKias },
+    notes: [
+      'Steady wind shown. Real wind usually changes near the ground, so the correction changes too.',
+      ...(ac.id === 'c172s' ? [`${ac.text.slipNote} That is why flaps ${fl(ac, flaps)} are used here.`] : []),
+      'Bank and control amounts are illustrative; fly the picture, not a number.',
+    ],
+    wind: { fromDeg: windFrom, kt: XW },
+    markers: [{ east: sock.e, north: sock.n, kind: 'windsock', heading: toward }],
   }, p.downwindRpm);
 }
 

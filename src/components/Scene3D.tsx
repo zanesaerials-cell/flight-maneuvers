@@ -129,7 +129,12 @@ function World({ run, mode, ac }: { run: ManeuverRun; mode: ViewMode; ac: Aircra
       {run.scene.runways?.map((r, i) => <Runway key={i} {...r} />)}
       {run.scene.labels?.map((l, i) => <LegLabel key={i} label={l} elevFt={elev} />)}
       {run.scene.markers?.map((m, i) => <Marker key={i} {...m} />)}
-      {run.scene.wind && <WindArrow fromDeg={run.scene.wind.fromDeg} kt={run.scene.wind.kt} at={[run.scene.frameCenter[0] - 700, -run.scene.frameCenter[1] - 500]} />}
+      {/* At the runway the windsock shows the wind; the big arrow is only for the top-down view. */}
+      {run.scene.wind && (!run.scene.runways || mode === 'top') && (
+        <WindArrow fromDeg={run.scene.wind.fromDeg} kt={run.scene.wind.kt} at={run.scene.runways
+          ? [run.scene.frameCenter[0] - run.scene.frameRadius * 0.4, -run.scene.frameCenter[1] - run.scene.frameRadius * 0.4]
+          : [run.scene.frameCenter[0] - 700, -run.scene.frameCenter[1] - 500]} />
+      )}
 
       {/* Planned path (faint) and flown path (magenta, like a G1000 active leg). */}
       <Line points={pathPts} color={MAGENTA} lineWidth={1.5} transparent opacity={0.25} />
@@ -423,6 +428,22 @@ function Marker({ east, north, kind, width = 100, length = 400, heading = 0 }: S
         <mesh position={[0, 22, 0]}><sphereGeometry args={[3.2, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2]} /><meshStandardMaterial color="#8e9aa5" roughness={0.5} metalness={0.3} /></mesh>
         <mesh position={[9, 4, 3]}><boxGeometry args={[10, 8, 14]} /><meshStandardMaterial color="#a33a2c" roughness={0.9} /></mesh>
         <mesh position={[9, 9.5, 3]} rotation={[0, 0, Math.PI / 4]}><boxGeometry args={[7.2, 7.2, 14.2]} /><meshStandardMaterial color="#4a4f55" roughness={0.9} /></mesh>
+      </group>
+    );
+  }
+  if (kind === 'windsock') {
+    // `heading` is the direction the wind blows toward; the sock droops a little at 10 kt.
+    return (
+      <group position={[east, 0, -north]} rotation={[0, -heading * D2R, 0]}>
+        <mesh position={[0, 4, 0]}><cylinderGeometry args={[0.12, 0.16, 8, 10]} /><meshStandardMaterial color="#e8e8e8" /></mesh>
+        <group position={[0, 7.8, 0]} rotation={[-Math.PI / 2 - 0.35, 0, 0]}>
+          {[0, 1, 2, 3, 4].map((i) => (
+            <mesh key={i} position={[0, 0.6 + i * 1.1, 0]}>
+              <cylinderGeometry args={[0.75 - (i + 1) * 0.09, 0.75 - i * 0.09, 1.1, 16, 1, true]} />
+              <meshStandardMaterial color={i % 2 ? '#ffffff' : '#ff6a13'} side={THREE.DoubleSide} roughness={0.9} />
+            </mesh>
+          ))}
+        </group>
       </group>
     );
   }

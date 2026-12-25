@@ -4,7 +4,7 @@ import { buildSteepTurns } from './steepTurns';
 import { buildSTurns } from './sTurns';
 import { buildPattern } from './pattern';
 import {
-  buildForwardSlip, buildGoAround, buildNormalLanding, buildNormalTakeoff,
+  buildCrosswindLanding, buildForwardSlip, buildGoAround, buildNormalLanding, buildNormalTakeoff,
   buildShortLanding, buildShortTakeoff, buildSoftLanding, buildSoftTakeoff,
 } from './takeoffLanding';
 import { buildRectangularCourse, buildTurnsAroundPoint } from './groundTrack';
@@ -55,6 +55,7 @@ export const MANEUVERS: ManeuverDef[] = [
   { id: 'traffic-pattern', title: 'Pattern Lap — Conway (KCXW) Rwy 22', group: TL, summary: 'Takeoff, all four legs, configuration and power at each point, landing.', build: (ac, c) => buildPattern(ac, c), certs: ALL, needs: 'pattern' },
   { id: 'normal-takeoff', title: 'Normal Takeoff and Climb', group: TL, summary: 'Rotation, Vy climb, departure.', build: buildNormalTakeoff, certs: ALL, needs: 'pattern' },
   { id: 'normal-landing', title: 'Normal Approach and Landing', group: TL, summary: 'Stabilized approach, flare and touchdown.', build: buildNormalLanding, certs: ALL, needs: 'pattern' },
+  { id: 'crosswind-landing', title: 'Crosswind Landing', group: TL, summary: 'Wing-low method in a 10 kt direct crosswind.', build: buildCrosswindLanding, certs: ALL, needs: 'perf' },
   { id: 'soft-takeoff', title: 'Soft-Field Takeoff and Climb', group: TL, summary: 'Weight off the nosewheel, ground effect acceleration.', build: buildSoftTakeoff, certs: SE, needs: 'perf' },
   { id: 'soft-landing', title: 'Soft-Field Approach and Landing', group: TL, summary: 'Touch down at minimum speed, nose held off.', build: buildSoftLanding, certs: SE, needs: 'perf' },
   { id: 'short-takeoff', title: 'Short-Field Takeoff and Max Climb', group: TL, summary: 'Full power on the brakes, obstacle-clearance climb.', build: buildShortTakeoff, certs: ALL, needs: 'perf' },
