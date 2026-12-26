@@ -44,6 +44,8 @@ export interface PatternSettings {
   liftoffKias: number;
   climbKias: number;        // Vy for the pattern climb
   climbFpm: number;
+  /** Power held on the brakes for an engine-instrument check before every takeoff roll, if the airplane calls for it. */
+  brakeCheckPower?: number;
   takeoffRpm: number;       // static full-throttle
   climbRpm: number;         // full throttle at climb speed
   downwindKias: number;
@@ -441,7 +443,7 @@ export const DA42: AircraftProfile = {
     steepTurns: { altitudeFt: 4500, groundElevFt: 1000, entryIas: 120, entryRpm: 65, turnRpm: 75, bankDeg: 50, rollRateDps: 10 },
     pattern: {
       takeoffFlaps: 0, groundAccel: 1.6, rotateKias: 72, liftoffKias: 75, climbKias: 79, climbFpm: 900,
-      takeoffRpm: 100, climbRpm: 100, downwindKias: 100, downwindRpm: 45, abeamRpm: 30,
+      brakeCheckPower: 50, takeoffRpm: 100, climbRpm: 100, downwindKias: 100, downwindRpm: 45, abeamRpm: 30,
       abeamFlaps: 20, abeamKias: 95, baseFlaps: 20, baseKias: 90, finalFlaps: 42, finalKias: 78,
       touchdownKias: 65, turnBankDeg: 20, downwindOffsetM: 1500, landingDecel: 2.4,
     },

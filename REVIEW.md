@@ -114,6 +114,7 @@ Sources: Tecnam P-Mentor AFM (sections 2, 4, 5), DA42 AFM Doc. 7.01.05-E Rev. 8 
 *(confirmed)* Power settings (mine, not from the AFM): cruise 65% load, downwind 45%, approach 30%, slow flight 50%, power-on stall 65%, single-engine level flight 85%, single-engine approach 55%.
 
 *(confirmed)* Technique:
+- Every takeoff (added 25 Dec at CFI request): hold the brakes at 50% load and check the engine instruments on both engines, then release and go to 100%. Short-field goes on to 100% on the brakes before release.
 - Pattern 100 / 90 / 78 KIAS, gear down on downwind, flaps APP abeam, LDG on final, touchdown ~65.
 - Steep turns and airwork at 120 KIAS and 4,500 ft MSL.
 - Slow flight at 66 KIAS, gear down, flaps LDG.

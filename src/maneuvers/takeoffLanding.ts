@@ -62,6 +62,32 @@ export function finalSim(ac: AircraftProfile, rf: Rf, distFromAim: number, aimAl
   return sim;
 }
 
+/** Seconds on the brakes at check power: a few for the engines to come up, then time to read the instruments. */
+export const BRAKE_CHECK_SEC = 8;
+/** Hold the brakes at check power, for airplanes that call for it. Marks 'check'. */
+export function brakeCheck(sim: Sim) {
+  const pwr = sim.ac.procedures.pattern?.brakeCheckPower;
+  if (!pwr) return;
+  sim.mark('check');
+  sim.power(pwr);
+  sim.for(BRAKE_CHECK_SEC);
+}
+/** The brake-check step, or nothing for airplanes without one. */
+export const brakeCheckStep = (ac: AircraftProfile, start: number | undefined, end: number): Step[] => {
+  const pwr = ac.procedures.pattern?.brakeCheckPower;
+  return pwr && start !== undefined ? [{
+    id: 'check', title: `Hold the brakes, ${pwT(ac, pwr)}`, start, end, detail: [
+      `Hold the brakes and bring both power levers to ${pwT(ac, pwr)}.`,
+      'Check the engine instruments on both engines: readings matched, everything in the green, no cautions.',
+      'Anything abnormal: both power levers idle, and do not take off.',
+    ],
+  }] : [];
+};
+/** First line of the takeoff roll. */
+export const applyPower = (ac: AircraftProfile) => (ac.procedures.pattern?.brakeCheckPower
+  ? 'Instruments good: release the brakes and smoothly bring both power levers to 100% load. Engine instruments still in the green.'
+  : 'Smoothly apply full power. Check engine gauges in the green.');
+
 /** Ground roll to rotation, with right rudder growing as P-factor builds. */
 export function takeoffRoll(sim: Sim, rotateKias: number, accel: number, opts: { tailLow?: boolean } = {}) {
   const s = sim.s;
@@ -178,6 +204,7 @@ export function buildNormalTakeoff(ac: AircraftProfile, cert: Cert = 'private'):
   const sim = groundSim(ac, rf, rf.threshold + 15, 0, p.takeoffFlaps);
   sim.s.flaps = p.takeoffFlaps; sim.tgt.flaps = p.takeoffFlaps;
   sim.for(2.5);
+  brakeCheck(sim);
   sim.mark('roll');
   takeoffRoll(sim, p.rotateKias, p.groundAccel);
   rotateAndLiftOff(sim, p.liftoffKias, p.groundAccel);
@@ -192,9 +219,10 @@ export function buildNormalTakeoff(ac: AircraftProfile, cert: Cert = 'private'):
 
   const m = sim.marks;
   const steps: Step[] = [
-    { id: 'lineup', title: `Line up on runway ${END}`, start: 0, end: m.roll, detail: lineupText(ac, rf, p.takeoffFlaps, ['Centered on the centerline, nosewheel straight.']) },
+    { id: 'lineup', title: `Line up on runway ${END}`, start: 0, end: m.check ?? m.roll, detail: lineupText(ac, rf, p.takeoffFlaps, ['Centered on the centerline, nosewheel straight.']) },
+    ...brakeCheckStep(ac, m.check, m.roll),
     { id: 'roll', title: 'Takeoff roll', start: m.roll, end: m.rotate, detail: [
-      'Smoothly apply full power. Check engine gauges in the green.',
+      applyPower(ac),
       'Right rudder to hold the centerline as P-factor and slipstream build.',
       'Ailerons neutral in calm wind; airspeed alive.',
     ] },
@@ -541,6 +569,7 @@ export function buildShortTakeoff(ac: AircraftProfile, cert: Cert = 'private'): 
   const s = sim.s;
   s.flaps = q.shortTakeoffFlaps; sim.tgt.flaps = q.shortTakeoffFlaps;
   sim.for(2);
+  brakeCheck(sim);
   sim.mark('brakes');
   sim.tgt.throttle = 1; sim.tgt.rpm = p.takeoffRpm;
   sim.for(3, () => { s.rudderBias = 0.06; });
@@ -563,9 +592,10 @@ export function buildShortTakeoff(ac: AircraftProfile, cert: Cert = 'private'): 
   const m = sim.marks;
   const ob = rf.at(obstacleAlong);
   const steps: Step[] = [
-    { id: 'lineup', title: 'Use all the runway', start: 0, end: m.brakes, detail: lineupText(ac, rf, q.shortTakeoffFlaps, ['Line up at the very start of the runway — every foot behind you is wasted.']) },
+    { id: 'lineup', title: 'Use all the runway', start: 0, end: m.check ?? m.brakes, detail: lineupText(ac, rf, q.shortTakeoffFlaps, ['Line up at the very start of the runway — every foot behind you is wasted.']) },
+    ...brakeCheckStep(ac, m.check, m.brakes),
     { id: 'brakes', title: 'Full power on the brakes', start: m.brakes, end: m.roll, detail: [
-      'Hold the brakes and smoothly apply full throttle.',
+      ac.engines === 2 ? 'Instruments good: keep holding the brakes and smoothly bring both power levers to 100% load.' : 'Hold the brakes and smoothly apply full throttle.',
       'Check engine gauges before releasing.',
     ] },
     { id: 'roll', title: 'Release brakes, slightly tail low', start: m.roll, end: m.rotate, detail: [

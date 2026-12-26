@@ -118,7 +118,8 @@ export class Sim {
       s.hdg += (G * Math.tan(s.bank * D2R) / tasMs) * R2D * SIM_DT;
     }
     const air = tasMs * Math.cos(Math.atan2((s.vs * FT) / 60, tasMs));
-    const gs = this.xwindKt ? Math.sqrt(Math.max(0, air ** 2 - (this.xwindKt * KT) ** 2)) : air;
+    // Standing on the brakes means standing still.
+    const gs = s.onGround && s.ias <= 0 ? 0 : this.xwindKt ? Math.sqrt(Math.max(0, air ** 2 - (this.xwindKt * KT) ** 2)) : air;
     const track = s.hdg - s.yaw;
     s.e += Math.sin(track * D2R) * gs * SIM_DT;
     s.n += Math.cos(track * D2R) * gs * SIM_DT;

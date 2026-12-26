@@ -1,6 +1,6 @@
 import { fl, pwFrac, pwT, type AircraftProfile, type Cert } from '../data/aircraft';
 import { std } from './standards';
-import { AIM_M, PAPI_DEG, TOUCHDOWN_M, fpm3 } from './takeoffLanding';
+import { AIM_M, BRAKE_CHECK_SEC, PAPI_DEG, TOUCHDOWN_M, applyPower, brakeCheckStep, fpm3 } from './takeoffLanding';
 import { KCXW, type AirportDef } from '../data/airports';
 import {
   D2R, FT, G, KT, R2D, angDiff, clamp, ease, finalize, lerp, smoothstep, tasFromIas, wrap360, type RawSample,
@@ -93,7 +93,7 @@ export function buildPattern(ac: AircraftProfile, cert: Cert = 'private', apt: A
       s.hdg += (G * Math.tan(s.bank * D2R) / tasMs) * R2D * DT;
     }
     // Calm wind: track = heading, groundspeed = TAS (horizontal component).
-    const gs = tasMs * Math.cos(Math.atan2(s.vs * FT / 60, tasMs));
+    const gs = s.onGround && s.ias <= 0 ? 0 : tasMs * Math.cos(Math.atan2(s.vs * FT / 60, tasMs));
     s.e += Math.sin(s.hdg * D2R) * gs * DT;
     s.n += Math.cos(s.hdg * D2R) * gs * DT;
     s.dist += gs * DT;
@@ -152,6 +152,11 @@ export function buildPattern(ac: AircraftProfile, cert: Cert = 'private', apt: A
   record();
   // Lined up on the runway, brakes held.
   for (let i = 0; i < 40; i++) tick(0);
+  if (p.brakeCheckPower) {
+    mark('check');
+    target.rpm = p.brakeCheckPower; target.throttle = pwFrac(ac, p.brakeCheckPower);
+    for (let i = 0; i < BRAKE_CHECK_SEC / DT; i++) tick(0);
+  }
   mark('roll');
   // Takeoff roll: smooth full throttle, accelerate to rotation speed.
   target.throttle = 1; target.rpm = p.takeoffRpm;
@@ -311,7 +316,7 @@ export function buildPattern(ac: AircraftProfile, cert: Cert = 'private', apt: A
   const tpaS = tpa.toLocaleString();
   const steps: Step[] = [
     {
-      id: 'lineup', title: `Line up on runway ${rwyName}`, start: 0, end: marks.roll,
+      id: 'lineup', title: `Line up on runway ${rwyName}`, start: 0, end: marks.check ?? marks.roll,
       detail: [
         `${apt.name}: runway ${rwy.ends.map((x) => x.replace(/^0/, '')).join('/')}, ${rwy.lengthFt.toLocaleString()} × ${rwy.widthFt} ft, field elevation ${elev} ft.`,
         `${traffic === 'left' ? 'Left' : 'Right'} traffic, pattern altitude ${tpaS} ft MSL (${apt.tpaAglFt.toLocaleString()} ft AGL).`,
@@ -319,10 +324,11 @@ export function buildPattern(ac: AircraftProfile, cert: Cert = 'private', apt: A
         `Flaps ${fl(ac, p.takeoffFlaps)}, ${ac.text.lineup}, heading bug on runway heading ${fmtH(rwyHdg)}.`,
       ],
     },
+    ...brakeCheckStep(ac, marks.check, marks.roll),
     {
       id: 'roll', title: 'Takeoff roll', start: marks.roll, end: marks.rotate,
       detail: [
-        'Smoothly apply full power. Check engine gauges in the green.',
+        applyPower(ac),
         'Right rudder to hold the centerline as P-factor and slipstream build.',
         'Check airspeed alive.',
       ],

@@ -4,7 +4,7 @@ import { SIM_DT, Sim, approachLaw, runwayFrame } from '../engine/sim';
 import type { ManeuverRun, Step } from '../engine/types';
 import { airworkRun, cruiseSim } from './airwork';
 import {
-  APT, END, finalSim, finalToStop, groundSim, lineupText, rotateAndLiftOff, run, takeoffRoll, tdTolerance,
+  APT, END, brakeCheck, brakeCheckStep, finalSim, finalToStop, groundSim, lineupText, rotateAndLiftOff, run, takeoffRoll, tdTolerance,
 } from './takeoffLanding';
 
 /*
@@ -171,6 +171,7 @@ export function buildRejectedTakeoff(ac: AircraftProfile, _cert: Cert = 'multi')
   const sim = groundSim(ac, rf, rf.threshold + 15);
   const s = sim.s;
   sim.for(2.5);
+  brakeCheck(sim);
   sim.mark('roll');
   takeoffRoll(sim, Math.round(mu.vmc * 0.6), p.groundAccel);
   sim.mark('fail');
@@ -198,11 +199,12 @@ export function buildRejectedTakeoff(ac: AircraftProfile, _cert: Cert = 'multi')
   const m = sim.marks;
   const stopDist = Math.round((rf.along({ e: s.e, n: s.n }) - (rf.threshold + 15)) / FT / 10) * 10;
   const steps: Step[] = [
-    { id: 'lineup', title: `Line up on runway ${END}`, start: 0, end: m.roll, detail: lineupText(ac, rf, p.takeoffFlaps, [
+    { id: 'lineup', title: `Line up on runway ${END}`, start: 0, end: m.check ?? m.roll, detail: lineupText(ac, rf, p.takeoffFlaps, [
       `Takeoff briefing: any failure or abnormality before ${p.rotateKias} KIAS (rotation) — power levers idle, stop straight ahead.`,
     ]) },
+    ...brakeCheckStep(ac, m.check, m.roll),
     { id: 'roll', title: 'Takeoff roll', start: m.roll, end: m.fail, detail: [
-      'Both power levers smoothly full forward; check both LOAD indications equal.',
+      'Release the brakes, both power levers smoothly full forward; check both LOAD indications equal.',
       'Airspeed alive; keep the centerline.',
     ] },
     { id: 'fail', title: 'Engine failure below Vmc', start: m.fail, end: m.abort, detail: [
@@ -237,6 +239,7 @@ export function buildEngineFailureAfterLiftoff(ac: AircraftProfile, _cert: Cert 
   const sim = groundSim(ac, rf, rf.threshold + 15);
   const s = sim.s;
   sim.for(2.5);
+  brakeCheck(sim);
   sim.mark('roll');
   takeoffRoll(sim, p.rotateKias, p.groundAccel);
   rotateAndLiftOff(sim, p.liftoffKias, p.groundAccel);
@@ -265,10 +268,12 @@ export function buildEngineFailureAfterLiftoff(ac: AircraftProfile, _cert: Cert 
   sim.for(6, () => { oei(sim, ac.rpm.max, { bank: 2.5 }); sim.tgt.vs = mu.oeiClimbFpm; });
   const m = sim.marks;
   const steps: Step[] = [
-    { id: 'lineup', title: `Line up on runway ${END}`, start: 0, end: m.roll, detail: lineupText(ac, rf, p.takeoffFlaps, [
+    { id: 'lineup', title: `Line up on runway ${END}`, start: 0, end: m.check ?? m.roll, detail: lineupText(ac, rf, p.takeoffFlaps, [
       `Takeoff briefing: failure after liftoff with the gear up — fly blue line ${mu.vyse} KIAS, run the drill, climb straight ahead.`,
     ]) },
+    ...brakeCheckStep(ac, m.check, m.roll),
     { id: 'takeoff', title: 'Normal takeoff', start: m.roll, end: m.fail, detail: [
+      'Release the brakes and smoothly bring both power levers to 100% load.',
       `Rotate at ${p.rotateKias} KIAS, climb at ${Math.max(p.climbKias, mu.vyse)} KIAS.`,
       'Positive rate, no usable runway remaining: gear UP.',
     ] },
