@@ -15,8 +15,12 @@ import { addGroundGrain } from './Terrain';
  */
 
 const D2R = Math.PI / 180;
-/** Ground overlays: drawn after the terrain and pulled toward the camera so they never flicker or vanish at shallow angles. */
-export const overlay = (layer: number) => ({ polygonOffset: true, polygonOffsetFactor: -layer, polygonOffsetUnits: -4 * layer });
+/**
+ * Flat ground layers, 0 (terrain) to 3 (pavement paint). Each is pushed away from the camera,
+ * lower layers further, so they never flicker against each other. Nothing is pulled toward
+ * the camera: that would draw pavement over the tires standing on it.
+ */
+export const overlay = (layer: number) => ({ polygonOffset: true, polygonOffsetFactor: 4 - layer, polygonOffsetUnits: 4 * (4 - layer) });
 
 const TWY_W = 11;
 type Box = [x: number, z: number, sx: number, sy: number, sz: number, wall: string, roof?: string];

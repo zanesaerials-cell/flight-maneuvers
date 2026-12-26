@@ -94,7 +94,7 @@ export function Terrain({ run }: { run: ManeuverRun }) {
   const size = TILE * 12, airport = !!scene.runways;
   const mat = useMemo(() => {
     const map = fieldTexture(!airport);   // Conway draws its own roads
-    const m = new THREE.MeshStandardMaterial({ map, roughness: 1 });
+    const m = new THREE.MeshStandardMaterial({ map, roughness: 1, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 16 });   // ground layer 0
     addGroundGrain(m);
     return m;
   }, [airport]);

@@ -10,7 +10,7 @@ import { playback } from '../store/playback';
 import type { AircraftProfile } from '../data/aircraft';
 import { ConwayField, overlay } from './ConwayField';
 import { Terrain } from './Terrain';
-import { AircraftModel, wheelContactsFor } from './AircraftModel';
+import { AircraftModel, groundPointsFor, wheelContactsFor } from './AircraftModel';
 
 export type ViewMode = 'chase' | 'side' | 'top';
 
@@ -33,13 +33,13 @@ const toWorld = (f: Pick<Frame, 'east' | 'north' | 'altFt'>, elevFt: number, out
 
 const _contact = new THREE.Vector3();
 /**
- * Lowest tire point below the CG for the airplane's current attitude.
+ * Lowest point of the actual tires below the CG for the airplane's current attitude.
  * Used to keep the wheels exactly on the surface while pitched up in the
  * flare, on rotation, or with the nosewheel down.
  */
-function lowestWheel(rot: THREE.Euler, scale: number) {
+function lowestWheel(ac: AircraftProfile, rot: THREE.Euler, scale: number) {
   let lo = Infinity;
-  for (const p of WHEEL_CONTACTS) lo = Math.min(lo, _contact.copy(p).multiplyScalar(scale).applyEuler(rot).y);
+  for (const p of groundPointsFor(ac) ?? WHEEL_CONTACTS) lo = Math.min(lo, _contact.copy(p).multiplyScalar(scale).applyEuler(rot).y);
   return lo;
 }
 
@@ -96,7 +96,7 @@ function World({ run, mode, ac }: { run: ManeuverRun; mode: ViewMode; ac: Aircra
     return new THREE.CanvasTexture(c);
   }, []);
   const pathPts = useMemo(() => run.frames.filter((_, i) => i % 4 === 0).map((f) => toWorld(f, elev)), [run, elev]);
-  const groundPts = useMemo(() => pathPts.map((p) => new THREE.Vector3(p.x, 0.6, p.z)), [pathPts]);
+  const groundPts = useMemo(() => pathPts.map((p) => new THREE.Vector3(p.x, SURFACE_Y + 0.02, p.z)), [pathPts]);
 
   useFrame(() => {
     const f = getFrame();
@@ -105,15 +105,15 @@ function World({ run, mode, ac }: { run: ManeuverRun; mode: ViewMode; ac: Aircra
       const scale = mode === 'top' ? 9 : 1;
       g.rotation.set(f.pitch * D2R, -f.heading * D2R, -f.bank * D2R, 'YXZ');
       g.scale.setScalar(scale);
-      const agl = (f.altFt - elev) * FT;
+      const agl = Math.max(0, (f.altFt - elev) * FT);
       // On the ground the lowest wheel rests on the surface; in the air the airplane
       // pivots about its CG, so the tires' contact law fades out with height.
       const onGround = 1 - THREE.MathUtils.smoothstep(agl, 1.5, 12);
-      const lift = THREE.MathUtils.lerp(CG_HEIGHT * scale, -lowestWheel(g.rotation, scale), onGround);
+      const lift = THREE.MathUtils.lerp(CG_HEIGHT * scale, -lowestWheel(ac, g.rotation, scale), onGround);
       g.position.set(f.east, SURFACE_Y + agl + lift, -f.north);
     }
     if (shadow.current) {
-      shadow.current.position.set(f.east, SURFACE_Y + 0.02, -f.north);
+      shadow.current.position.set(f.east, SURFACE_Y + 0.004, -f.north);
       shadow.current.rotation.set(-Math.PI / 2, 0, -f.heading * D2R);
       shadow.current.scale.setScalar(mode === 'top' ? 9 : 1);
     }
@@ -145,7 +145,7 @@ function World({ run, mode, ac }: { run: ManeuverRun; mode: ViewMode; ac: Aircra
 
       <mesh ref={shadow} renderOrder={4}>
         <planeGeometry args={[11.5, 8.6]} />
-        <meshBasicMaterial map={shadowTex} transparent depthWrite={false} polygonOffset polygonOffsetFactor={-5} polygonOffsetUnits={-20} />
+        <meshBasicMaterial map={shadowTex} transparent depthWrite={false} />
       </mesh>
       <group ref={plane}><AircraftModel ac={ac} getFrame={getFrame} /></group>
 

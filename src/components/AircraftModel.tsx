@@ -16,6 +16,33 @@ export const rigFor = (ac: AircraftProfile): ModelRig => MODEL_RIGS[ac.id] ?? MO
 /** Tire contact points of the model on screen; the scene keeps these on the runway. */
 export const wheelContactsFor = (ac: AircraftProfile) => rigFor(ac).wheelContacts.map((p) => new THREE.Vector3(...p));
 
+const tirePoints = new Map<string, THREE.Vector3[]>();
+/** Every point of the loaded model that could touch the ground (the lower part of the tires), once it has loaded. */
+export const groundPointsFor = (ac: AircraftProfile) => tirePoints.get(ac.id);
+/** Collect those points from the model at rest: the lowest vertex in each small cell near the ground. */
+function measureTires(acId: string, root: THREE.Object3D) {
+  if (tirePoints.has(acId)) return;
+  const all: THREE.Vector3[] = [], inv = root.matrixWorld.clone().invert(), m = new THREE.Matrix4();
+  let min = Infinity;
+  root.traverse((o) => {
+    const pos = (o as THREE.Mesh).isMesh ? (o as THREE.Mesh).geometry.attributes.position : undefined;
+    if (!pos) return;
+    m.multiplyMatrices(inv, o.matrixWorld);
+    for (let i = 0; i < pos.count; i++) {
+      const v = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m);
+      min = Math.min(min, v.y);
+      if (v.y < min + 0.14) all.push(v);
+    }
+  });
+  const cells = new Map<string, THREE.Vector3>();
+  for (const v of all) {
+    if (v.y > min + 0.14) continue;
+    const k = `${Math.round(v.x / 0.02)},${Math.round(v.z / 0.02)}`, had = cells.get(k);
+    if (!had || v.y < had.y) cells.set(k, v);
+  }
+  tirePoints.set(acId, [...cells.values()]);
+}
+
 /**
  * The airplane's 3D model. Models with separate control-surface parts are
  * rigged to their hinge lines; single-mesh models are shown as they are with
@@ -114,6 +141,7 @@ function Loaded({ acId, scene, rig, getFrame }: { acId: string; scene: THREE.Gro
   const built = useMemo(() => {
     const root = scene.clone(true);
     root.updateMatrixWorld(true);
+    measureTires(acId, root);
     // Paint while every part is still at rest, before hinges and gear are re-parented.
     const livery = LIVERIES[acId];
     if (livery) applyLivery(root, livery, (m, mat) => SKIN.test(mat.name) && !NOT_SKIN.test(m.name));
