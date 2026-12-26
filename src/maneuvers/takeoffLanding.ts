@@ -572,7 +572,9 @@ export function buildShortTakeoff(ac: AircraftProfile, cert: Cert = 'private'): 
   brakeCheck(sim);
   sim.mark('brakes');
   sim.tgt.throttle = 1; sim.tgt.rpm = p.takeoffRpm;
-  sim.for(3, () => { s.rudderBias = 0.06; });
+  // Brakes stay on until the engine is really at full power, plus a moment to check it.
+  sim.until(() => s.rpm >= p.takeoffRpm - 0.01, () => { s.rudderBias = 0.06; }, 15);
+  sim.for(2, () => { s.rudderBias = 0.06; });
   sim.mark('roll');
   takeoffRoll(sim, q.shortObstacleKias - 5, p.groundAccel * 1.05, { tailLow: true });
   rotateAndLiftOff(sim, q.shortObstacleKias - 2, p.groundAccel, 10);
